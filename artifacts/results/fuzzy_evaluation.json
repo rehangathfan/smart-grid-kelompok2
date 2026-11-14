@@ -1,0 +1,212 @@
+{
+  "mapping_rule": "keputusan {Unstable, Critical} -> prediksi unstable; {Secure, Alert} -> prediksi stable (ditetapkan sebelum evaluasi)",
+  "n_test": 1500,
+  "deployed_run": 2,
+  "decision_vs_true_label": {
+    "Secure": {
+      "unstable": 28,
+      "stable": 517
+    },
+    "Alert": {
+      "unstable": 8,
+      "stable": 9
+    },
+    "Unstable": {
+      "unstable": 16,
+      "stable": 2
+    },
+    "Critical": {
+      "unstable": 905,
+      "stable": 15
+    }
+  },
+  "risk_score_by_true_class": {
+    "unstable": {
+      "mean": 86.48809822361548,
+      "median": 89.66
+    },
+    "stable": {
+      "mean": 17.84425414364641,
+      "median": 15.2
+    }
+  },
+  "model_E_deployed_metrics": {
+    "accuracy": 0.9646666666666667,
+    "precision": 0.9818763326226013,
+    "recall": 0.9623824451410659,
+    "f1_score": 0.9720316622691293,
+    "f1_macro": 0.962033930682076,
+    "fnr": 0.03761755485893417,
+    "roc_auc": 0.9699144233341224,
+    "pr_auc": 0.9740540439366229,
+    "balanced_accuracy": 0.9655374472482493,
+    "confusion_matrix": [
+      [
+        921,
+        36
+      ],
+      [
+        17,
+        526
+      ]
+    ]
+  },
+  "model_D_deployed_metrics": {
+    "accuracy": 0.964,
+    "precision": 0.9777777777777777,
+    "recall": 0.9655172413793104,
+    "f1_score": 0.9716088328075709,
+    "f1_macro": 0.9612142524693592,
+    "fnr": 0.034482758620689655,
+    "roc_auc": 0.9952910703529869,
+    "pr_auc": 0.9974067110611156,
+    "balanced_accuracy": 0.9634216041150696,
+    "confusion_matrix": [
+      [
+        924,
+        33
+      ],
+      [
+        21,
+        522
+      ]
+    ]
+  },
+  "post_prediction_validation_stab": {
+    "note": "stab hanya dipakai setelah prediksi untuk validasi; tidak pernah menjadi fitur atau bagian seleksi/tuning",
+    "deployed_run": {
+      "run": 2,
+      "risk_score_vs_stab": {
+        "pearson": 0.8305717235735801,
+        "spearman": 0.6450433958177021
+      },
+      "p_unstable_D_vs_stab": {
+        "pearson": 0.8463452175316635,
+        "spearman": 0.9642759334693825
+      },
+      "risk_score_vs_stab_within_unstable": {
+        "pearson": 0.3149928098673263,
+        "spearman": -0.0988314154805586
+      },
+      "risk_score_vs_stab_within_stable": {
+        "pearson": 0.28629203802711606,
+        "spearman": 0.046125313329103176
+      }
+    },
+    "mean_over_runs": {
+      "risk_score_vs_stab": {
+        "pearson": 0.8307896232631748,
+        "spearman": 0.6482961977369344
+      },
+      "p_unstable_D_vs_stab": {
+        "pearson": 0.8491949329874199,
+        "spearman": 0.9585378751003726
+      },
+      "risk_score_vs_stab_within_unstable": {
+        "pearson": 0.31783980726841776,
+        "spearman": -0.08887282022126672
+      },
+      "risk_score_vs_stab_within_stable": {
+        "pearson": 0.34336064082361784,
+        "spearman": 0.10722982159912149
+      }
+    },
+    "runs": [
+      {
+        "run": 1,
+        "risk_score_vs_stab": {
+          "pearson": 0.8373220874548404,
+          "spearman": 0.6649247347688261
+        },
+        "p_unstable_D_vs_stab": {
+          "pearson": 0.8562343133981533,
+          "spearman": 0.9586354802779018
+        },
+        "risk_score_vs_stab_within_unstable": {
+          "pearson": 0.3669841255601795,
+          "spearman": -0.04460245134805086
+        },
+        "risk_score_vs_stab_within_stable": {
+          "pearson": 0.3271552446407493,
+          "spearman": 0.04502519669757741
+        }
+      },
+      {
+        "run": 2,
+        "risk_score_vs_stab": {
+          "pearson": 0.8305717235735801,
+          "spearman": 0.6450433958177021
+        },
+        "p_unstable_D_vs_stab": {
+          "pearson": 0.8463452175316635,
+          "spearman": 0.9642759334693825
+        },
+        "risk_score_vs_stab_within_unstable": {
+          "pearson": 0.3149928098673263,
+          "spearman": -0.0988314154805586
+        },
+        "risk_score_vs_stab_within_stable": {
+          "pearson": 0.28629203802711606,
+          "spearman": 0.046125313329103176
+        }
+      },
+      {
+        "run": 3,
+        "risk_score_vs_stab": {
+          "pearson": 0.8360915684337965,
+          "spearman": 0.664209420941186
+        },
+        "p_unstable_D_vs_stab": {
+          "pearson": 0.8639832983773418,
+          "spearman": 0.956566871363054
+        },
+        "risk_score_vs_stab_within_unstable": {
+          "pearson": 0.38020119287334114,
+          "spearman": -0.027761865194232124
+        },
+        "risk_score_vs_stab_within_stable": {
+          "pearson": 0.3103995923350772,
+          "spearman": 0.09297437293099996
+        }
+      },
+      {
+        "run": 4,
+        "risk_score_vs_stab": {
+          "pearson": 0.8257919786536448,
+          "spearman": 0.6346456946302148
+        },
+        "p_unstable_D_vs_stab": {
+          "pearson": 0.8403193581229833,
+          "spearman": 0.9574184018209059
+        },
+        "risk_score_vs_stab_within_unstable": {
+          "pearson": 0.2643598895630074,
+          "spearman": -0.13196771372423094
+        },
+        "risk_score_vs_stab_within_stable": {
+          "pearson": 0.3886838865050171,
+          "spearman": 0.17799189312728325
+        }
+      },
+      {
+        "run": 5,
+        "risk_score_vs_stab": {
+          "pearson": 0.8241707582000121,
+          "spearman": 0.6326577425267431
+        },
+        "p_unstable_D_vs_stab": {
+          "pearson": 0.8390924775069577,
+          "spearman": 0.9557926885706183
+        },
+        "risk_score_vs_stab_within_unstable": {
+          "pearson": 0.26266101847823453,
+          "spearman": -0.14120065535926105
+        },
+        "risk_score_vs_stab_within_stable": {
+          "pearson": 0.40427244261012935,
+          "spearman": 0.17403233191064368
+        }
+      }
+    ]
+  }
+}

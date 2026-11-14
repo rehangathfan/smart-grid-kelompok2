@@ -1,0 +1,13 @@
+{
+  "python": "3.13.18",
+  "scikit-learn": "1.6.1",
+  "numpy": "2.4.6",
+  "pandas": "2.2.3",
+  "joblib": "1.6.0",
+  "seed": 42,
+  "run_seed_step": 10,
+  "n_runs": 5,
+  "smoke_mode": false,
+  "runtime_seconds": 2301,
+  "timestamp": "2026-11-14T13:09:00"
+}

@@ -1,0 +1,41 @@
+Model,Metric,N_Run,Best,Mean,Std
+Model A (Baseline MLP),Accuracy (%),5,96.267,95.493,0.743
+Model A (Baseline MLP),Precision-Unstable (%),5,97.754,96.235,1.292
+Model A (Baseline MLP),Recall-Unstable (%),5,97.492,96.74,0.827
+Model A (Baseline MLP),F1-Unstable (%),5,97.086,96.48,0.562
+Model A (Baseline MLP),F1-Macro (%),5,95.946,95.108,0.828
+Model A (Baseline MLP),FNR-Unstable (%),5,2.508,3.26,0.827
+Model A (Baseline MLP),ROC-AUC (%),5,99.399,99.205,0.215
+Model A (Baseline MLP),PR-AUC (%),5,99.67,99.562,0.122
+Model B (GA + MLP),Accuracy (%),5,96.533,96.213,0.409
+Model B (GA + MLP),Precision-Unstable (%),5,97.382,96.859,0.543
+Model B (GA + MLP),Recall-Unstable (%),5,97.806,97.22,0.381
+Model B (GA + MLP),F1-Unstable (%),5,97.283,97.038,0.316
+Model B (GA + MLP),F1-Macro (%),5,96.251,95.895,0.448
+Model B (GA + MLP),FNR-Unstable (%),5,2.194,2.78,0.381
+Model B (GA + MLP),ROC-AUC (%),5,99.535,99.37,0.189
+Model B (GA + MLP),PR-AUC (%),5,99.745,99.655,0.107
+Model C (PSO + MLP),Accuracy (%),5,96.533,96.0,0.459
+Model C (PSO + MLP),Precision-Unstable (%),5,97.682,97.128,0.695
+Model C (PSO + MLP),Recall-Unstable (%),5,97.179,96.594,0.784
+Model C (PSO + MLP),F1-Unstable (%),5,97.272,96.856,0.365
+Model C (PSO + MLP),F1-Macro (%),5,96.259,95.679,0.494
+Model C (PSO + MLP),FNR-Unstable (%),5,2.821,3.406,0.784
+Model C (PSO + MLP),ROC-AUC (%),5,99.456,99.41,0.036
+Model C (PSO + MLP),PR-AUC (%),5,99.698,99.676,0.016
+Model D (GA + PSO + MLP),Accuracy (%),5,96.6,96.107,0.579
+Model D (GA + PSO + MLP),Precision-Unstable (%),5,97.778,96.985,0.841
+Model D (GA + PSO + MLP),Recall-Unstable (%),5,98.642,96.928,1.653
+Model D (GA + PSO + MLP),F1-Unstable (%),5,97.37,96.944,0.488
+Model D (GA + PSO + MLP),F1-Macro (%),5,96.281,95.789,0.591
+Model D (GA + PSO + MLP),FNR-Unstable (%),5,1.358,3.072,1.653
+Model D (GA + PSO + MLP),ROC-AUC (%),5,99.569,99.442,0.16
+Model D (GA + PSO + MLP),PR-AUC (%),5,99.761,99.688,0.09
+Model E (D + Fuzzy),Accuracy (%),5,96.8,95.947,0.88
+Model E (D + Fuzzy),Precision-Unstable (%),5,98.352,97.418,0.894
+Model E (D + Fuzzy),Recall-Unstable (%),5,98.328,96.217,2.111
+Model E (D + Fuzzy),F1-Unstable (%),5,97.513,96.796,0.739
+Model E (D + Fuzzy),F1-Macro (%),5,96.513,95.638,0.905
+Model E (D + Fuzzy),FNR-Unstable (%),5,1.672,3.783,2.111
+Model E (D + Fuzzy),ROC-AUC (%),5,97.685,96.906,0.473
+Model E (D + Fuzzy),PR-AUC (%),5,98.05,97.24,0.743
