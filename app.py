@@ -6,6 +6,9 @@ import pandas as pd
 import streamlit as st
 import matplotlib.pyplot as plt
 import seaborn as sns
+import plotly.graph_objects as go
+import plotly.express as px
+import sklearn
 from src.fuzzy.grid_fuzzy import SmartGridFuzzySystem
 
 st.set_page_config(
@@ -13,6 +16,41 @@ st.set_page_config(
     page_icon="⚡",
     layout="wide"
 )
+
+# Styling ringan bernuansa SCADA Control Room
+st.markdown(
+    """
+    <style>
+    [data-testid="stMetric"] {
+        background-color: #151E32;
+        border: 1px solid #26344F;
+        padding: 12px 14px;
+        border-radius: 10px;
+    }
+    .status-banner {
+        padding: 14px 18px;
+        border-radius: 10px;
+        font-weight: 600;
+        margin: 8px 0 14px 0;
+        border-left: 6px solid;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+# Sesuaikan matplotlib dengan latar gelap agar plot lama tetap terbaca jelas
+plt.rcParams.update({
+    "figure.facecolor": "#0B1120",
+    "axes.facecolor": "#151E32",
+    "axes.edgecolor": "#334155",
+    "axes.labelcolor": "#F1F5F9",
+    "xtick.color": "#CBD5E1",
+    "ytick.color": "#CBD5E1",
+    "text.color": "#F1F5F9",
+    "grid.color": "#26344F",
+})
+
 
 @st.cache_resource
 def load_artifacts():
@@ -28,64 +66,321 @@ def load_artifacts():
         pso_stats = json.load(f)
     return scaler, model_A, model_B, model_C, model_D, comp_df, ga_stats, pso_stats
 
+
 @st.cache_data
 def load_dataset():
     path = "/content/Data_for_UCI_named.csv" if os.path.exists("/content/Data_for_UCI_named.csv") else "Data_for_UCI_named.csv"
     return pd.read_csv(path) if os.path.exists(path) else None
 
+
 @st.cache_data
 def load_extra():
-    """Artefak tambahan hasil multi-run, evaluasi fuzzy, dan jejak lingkungan (opsional; aplikasi tetap jalan jika tidak ada)."""
     def _json(p):
         return json.load(open(p)) if os.path.exists(p) else None
+
     def _csv(p):
         return pd.read_csv(p) if os.path.exists(p) else None
+
     r = "artifacts/results/"
     return {
-        "summary": _csv(r + "multirun_summary.csv"), "runs": _csv(r + "multirun_metrics.csv"),
-        "fuzzy_eval": _json(r + "fuzzy_evaluation.json"), "pso_C": _json(r + "pso_C_multirun_stats.json"),
+        "summary": _csv(r + "multirun_summary.csv"),
+        "runs": _csv(r + "multirun_metrics.csv"),
+        "fuzzy_eval": _json(r + "fuzzy_evaluation.json"),
+        "pso_C": _json(r + "pso_C_multirun_stats.json"),
         "env": _json(r + "environment.json"),
-        "paired": _csv(r + "stat_paired_runs.csv"), "mcnemar": _csv(r + "stat_mcnemar_deployed.csv"),
+        "paired": _csv(r + "stat_paired_runs.csv"),
+        "mcnemar": _csv(r + "stat_mcnemar_deployed.csv"),
         "mcnemar_runs": _csv(r + "stat_mcnemar_per_run.csv"),
     }
+
 
 scaler, model_A, model_B, model_C, model_D, comp_df, ga_stats, pso_stats = load_artifacts()
 extra = load_extra()
 df_raw = load_dataset()
 fuzzy_engine = SmartGridFuzzySystem()
 
-import sklearn
 if extra["env"] and extra["env"].get("scikit-learn") != sklearn.__version__:
-    st.sidebar.warning(f"Model dilatih dengan scikit-learn {extra['env'].get('scikit-learn')}, "
-                       f"aplikasi memakai {sklearn.__version__}. Samakan versi di requirements.txt.")
-from matplotlib.patches import Wedge
+    st.sidebar.warning(
+        f"Model dilatih dengan scikit-learn {extra['env'].get('scikit-learn')}, "
+        f"aplikasi memakai {sklearn.__version__}. Samakan versi di requirements.txt."
+    )
 
-RISK_BANDS = [("Secure", 0, 30, "#2ecc71"), ("Alert", 30, 55, "#f1c40f"), ("Unstable", 55, 78, "#e67e22"), ("Critical", 78, 100, "#e74c3c")]
-
-
-def draw_gauge(score: float):
-    """Gauge setengah lingkaran untuk Grid Risk Score (batas level = batas keputusan fuzzy)."""
-    fig, ax = plt.subplots(figsize=(4.6, 2.9))
-    for name, lo, hi, col in RISK_BANDS:
-        ax.add_patch(Wedge((0, 0), 1.0, 180 - hi * 1.8, 180 - lo * 1.8, width=0.32, facecolor=col, edgecolor="white"))
-        mid = np.deg2rad(180 - (lo + hi) / 2 * 1.8)
-        ax.text(0.84 * np.cos(mid), 0.84 * np.sin(mid), name, ha="center", va="center", fontsize=6.5, color="white", fontweight="bold")
-    ang = np.deg2rad(180 - float(np.clip(score, 0, 100)) * 1.8)
-    ax.plot([0, 0.62 * np.cos(ang)], [0, 0.62 * np.sin(ang)], color="#2c3e50", lw=3)
-    ax.add_patch(plt.Circle((0, 0), 0.06, color="#2c3e50"))
-    ax.text(0, -0.18, f"{score:.1f} / 100", ha="center", fontsize=13, fontweight="bold")
-    ax.set_xlim(-1.1, 1.1)
-    ax.set_ylim(-0.3, 1.1)
-    ax.set_aspect("equal")
-    ax.axis("off")
-    return fig
+STATUS_COLORS = {
+    "Secure": "#2ecc71",
+    "Alert": "#f1c40f",
+    "Unstable": "#e67e22",
+    "Critical": "#e74c3c",
+}
 
 
 def short_rule(rule: str) -> str:
-    return (rule.replace("IF Prob_Unstable is ", "P=").replace(" AND Grid_Stress is ", " & S=").replace(" THEN Risk is ", " → "))
+    return (
+        rule.replace("IF Prob_Unstable is ", "P=")
+        .replace(" AND Grid_Stress is ", " & S=")
+        .replace(" THEN Risk is ", " → ")
+    )
 
 
-st.sidebar.title("⚡ Smart Grid AI System")
+def predict_prob_unstable(mdl_bundle: dict, scaled_df: pd.DataFrame) -> float:
+    feats = mdl_bundle["selected_features"]
+    classes = list(mdl_bundle["model"].classes_)
+    idx_u = classes.index(0) if 0 in classes else 0
+    return float(mdl_bundle["model"].predict_proba(scaled_df[feats])[0][idx_u])
+
+
+def draw_plotly_gauge(score: float, decision: str):
+    fig = go.Figure(
+        go.Indicator(
+            mode="gauge+number",
+            value=score,
+            number={"suffix": " / 100", "font": {"size": 28, "color": "#F1F5F9"}},
+            title={"text": f"Grid Risk Score ({decision.upper()})", "font": {"size": 15, "color": "#CBD5E1"}},
+            gauge={
+                "axis": {"range": [0, 100], "tickwidth": 1, "tickcolor": "#94A3B8"},
+                "bar": {"color": STATUS_COLORS.get(decision, "#00D4FF"), "thickness": 0.28},
+                "bgcolor": "#151E32",
+                "borderwidth": 1,
+                "bordercolor": "#334155",
+                "steps": [
+                    {"range": [0, 30], "color": "rgba(46, 204, 113, 0.30)"},
+                    {"range": [30, 55], "color": "rgba(241, 196, 15, 0.30)"},
+                    {"range": [55, 78], "color": "rgba(230, 126, 34, 0.30)"},
+                    {"range": [78, 100], "color": "rgba(231, 76, 60, 0.35)"},
+                ],
+                "threshold": {
+                    "line": {"color": "#FFFFFF", "width": 3},
+                    "thickness": 0.75,
+                    "value": score,
+                },
+            },
+        )
+    )
+    fig.update_layout(
+        height=310,
+        margin=dict(l=20, r=20, t=50, b=10),
+        paper_bgcolor="rgba(0,0,0,0)",
+        font={"color": "#F1F5F9"},
+    )
+    return fig
+
+
+def draw_star_topology(raw_vals: dict, decision: str):
+    coords = {1: (0.0, 0.0), 2: (0.0, 1.0), 3: (-0.87, -0.5), 4: (0.87, -0.5)}
+    fig = go.Figure()
+
+    for k in (2, 3, 4):
+        x0, y0 = coords[1]
+        x1, y1 = coords[k]
+        flow = abs(raw_vals[f"p{k}"])
+        fig.add_trace(
+            go.Scatter(
+                x=[x0, x1],
+                y=[y0, y1],
+                mode="lines",
+                line=dict(width=2 + flow * 3.5, color="#38BDF8"),
+                hoverinfo="text",
+                text=f"Aliran Daya G1 → C{k}: {raw_vals[f'p{k}']:.2f} MW",
+                showlegend=False,
+            )
+        )
+
+    xs, ys, colors, sizes, labels, hovers = [], [], [], [], [], []
+    for k in range(1, 5):
+        x, y = coords[k]
+        node_stress = 0.5 * ((raw_vals[f"tau{k}"] - 0.5) / 9.5) + 0.5 * ((raw_vals[f"g{k}"] - 0.05) / 0.95)
+        if k == 1:
+            col = STATUS_COLORS[decision]
+            lbl = f"<b>G1</b><br>{raw_vals['p1']:.2f} MW"
+            role = "Supplier (Generator)"
+        else:
+            col = "#e74c3c" if node_stress > 0.7 else "#f1c40f" if node_stress > 0.45 else "#2ecc71"
+            lbl = f"<b>C{k}</b><br>{raw_vals[f'p{k}']:.2f} MW"
+            role = f"Consumer {k}"
+        xs.append(x)
+        ys.append(y)
+        colors.append(col)
+        sizes.append(56 if k == 1 else 44)
+        labels.append(lbl)
+        hovers.append(
+            f"<b>{role}</b><br>Daya (p{k}): {raw_vals[f'p{k}']:.2f} MW<br>"
+            f"Waktu Reaksi (tau{k}): {raw_vals[f'tau{k}']:.2f} s<br>"
+            f"Elastisitas (g{k}): {raw_vals[f'g{k}']:.2f}<br>"
+            f"Indeks Stres Node: {node_stress:.2f}"
+        )
+
+    fig.add_trace(
+        go.Scatter(
+            x=xs,
+            y=ys,
+            mode="markers+text",
+            text=labels,
+            textposition="middle center",
+            textfont=dict(color="#0B1120", size=10),
+            hovertext=hovers,
+            hoverinfo="text",
+            marker=dict(size=sizes, color=colors, line=dict(width=2.5, color="#F8FAFC")),
+            showlegend=False,
+        )
+    )
+    fig.update_layout(
+        title=dict(text=f"Topologi 4-Node Star Grid — {decision.upper()}", font=dict(size=15, color="#CBD5E1")),
+        xaxis=dict(visible=False, range=[-1.35, 1.35]),
+        yaxis=dict(visible=False, range=[-1.0, 1.4], scaleanchor="x"),
+        height=310,
+        margin=dict(l=10, r=10, t=45, b=10),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+    )
+    return fig
+
+
+@st.cache_data
+def build_fuzzy_surface():
+    fz = SmartGridFuzzySystem()
+    p_grid = np.linspace(0.0, 1.0, 35)
+    s_grid = np.linspace(0.0, 1.0, 35)
+    z = np.zeros((len(s_grid), len(p_grid)))
+    for i, s in enumerate(s_grid):
+        raw_syn = {f"tau{k}": 0.5 + s * 9.5 for k in range(1, 5)}
+        raw_syn.update({f"g{k}": 0.05 + s * 0.95 for k in range(1, 5)})
+        for j, p in enumerate(p_grid):
+            z[i, j] = fz.evaluate(float(p), raw_syn)["risk_score"]
+
+    fig = go.Figure(
+        data=[
+            go.Surface(
+                x=p_grid,
+                y=s_grid,
+                z=z,
+                colorscale="RdYlGn_r",
+                cmin=0,
+                cmax=100,
+                colorbar=dict(title="Risk"),
+            )
+        ]
+    )
+    fig.update_layout(
+        title="3D Mamdani Fuzzy Control Surface (Interaktif — Klik & Putar)",
+        scene=dict(
+            xaxis_title="Prob_Unstable (NN)",
+            yaxis_title="Grid_Stress (tau & g)",
+            zaxis_title="Risk Score [0-100]",
+            bgcolor="#0B1120",
+        ),
+        height=520,
+        margin=dict(l=0, r=0, t=45, b=0),
+        paper_bgcolor="rgba(0,0,0,0)",
+        font=dict(color="#F1F5F9"),
+    )
+    return fig
+
+
+def plot_convergence_plotly(runs: list, key_best: str, title: str, xlabel: str, ylabel: str):
+    fig = go.Figure()
+    for r in runs:
+        x_vals = list(range(1, len(r["history"]) + 1))
+        fig.add_trace(
+            go.Scatter(
+                x=x_vals,
+                y=r["history"],
+                mode="lines+markers",
+                name=f"Run {r['run']} ({r[key_best]:.4f})",
+                opacity=0.65,
+            )
+        )
+    mean_curve = np.mean([r["history"] for r in runs], axis=0)
+    fig.add_trace(
+        go.Scatter(
+            x=list(range(1, len(mean_curve) + 1)),
+            y=mean_curve,
+            mode="lines",
+            name="Rata-rata Semua Run",
+            line=dict(color="#00D4FF", width=3, dash="dash"),
+        )
+    )
+    fig.update_layout(
+        title=title,
+        xaxis_title=xlabel,
+        yaxis_title=ylabel,
+        height=390,
+        template="plotly_dark",
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="#151E32",
+        hovermode="x unified",
+    )
+    return fig
+
+
+def find_stabilization_plan(raw_vals: dict, all_feats: list, sel_feats: list):
+    best_fallback = None
+    for pct in range(5, 95, 5):
+        factor = 1.0 - pct / 100.0
+        cand = raw_vals.copy()
+        for i in range(1, 5):
+            cand[f"tau{i}"] = round(max(0.5, raw_vals[f"tau{i}"] * factor), 2)
+            cand[f"g{i}"] = round(max(0.05, raw_vals[f"g{i}"] * factor), 2)
+        df_c = pd.DataFrame([cand])[all_feats]
+        sc_c = pd.DataFrame(scaler.transform(df_c), columns=all_feats)
+        p_c = predict_prob_unstable(model_D, sc_c)
+        fz_c = fuzzy_engine.evaluate(p_c, cand)
+        if best_fallback is None or fz_c["risk_score"] < best_fallback[3]["risk_score"]:
+            best_fallback = (pct, cand, p_c, fz_c)
+        if fz_c["decision"] == "Secure":
+            return True, pct, cand, p_c, fz_c
+    return False, *best_fallback
+
+
+def compute_local_sensitivity(scaled_df: pd.DataFrame, sel_feats: list, base_prob: float) -> pd.DataFrame:
+    rows = []
+    for f in sel_feats:
+        pert = scaled_df.copy()
+        pert[f] = 0.0  # nilai rata-rata data latih
+        p_neutral = predict_prob_unstable(model_D, pert)
+        delta_pp = (base_prob - p_neutral) * 100.0
+        rows.append({"Fitur": f, "Dampak ke P(Unstable) (pp)": round(delta_pp, 2)})
+    df_imp = pd.DataFrame(rows)
+    df_imp["Abs"] = df_imp["Dampak ke P(Unstable) (pp)"].abs()
+    return df_imp.sort_values("Abs", ascending=True).drop(columns="Abs")
+
+
+def build_sensitivity_sweep(raw_vals: dict, param_name: str, all_feats: list):
+    lo, hi = (0.5, 10.0) if param_name.startswith("tau") else (0.05, 1.0)
+    grid = np.linspace(lo, hi, 40)
+    probs, risks = [], []
+    for val in grid:
+        cand = raw_vals.copy()
+        cand[param_name] = float(val)
+        df_c = pd.DataFrame([cand])[all_feats]
+        sc_c = pd.DataFrame(scaler.transform(df_c), columns=all_feats)
+        p_c = predict_prob_unstable(model_D, sc_c)
+        r_c = fuzzy_engine.evaluate(p_c, cand)["risk_score"]
+        probs.append(p_c * 100.0)
+        risks.append(r_c)
+    return grid, probs, risks
+
+
+def load_real_sample(mode: str):
+    if df_raw is None:
+        return
+    if mode == "stable":
+        row = df_raw[df_raw["stabf"] == "stable"].sample(1).iloc[0]
+    elif mode == "unstable":
+        row = df_raw[df_raw["stabf"] == "unstable"].sample(1).iloc[0]
+    else:
+        idx = (df_raw["stab"].abs()).nsmallest(50).sample(1).index[0]
+        row = df_raw.loc[idx]
+    for i in range(1, 5):
+        st.session_state[f"tau{i}"] = float(np.clip(round(row[f"tau{i}"], 2), 0.5, 10.0))
+        st.session_state[f"g{i}"] = float(np.clip(round(row[f"g{i}"], 2), 0.05, 1.0))
+    for i in range(2, 5):
+        st.session_state[f"p{i}"] = float(np.clip(round(row[f"p{i}"], 2), -2.0, -0.5))
+    st.session_state["preset"] = "Manual"
+
+
+# ---------------------------------------------------------------------------
+# SIDEBAR NAVIGATION
+# ---------------------------------------------------------------------------
+st.sidebar.title("⚡ Smart Grid Control Room")
 st.sidebar.caption("Tugas Besar Kecerdasan Buatan — Kelompok 2 (ITK)")
 menu = st.sidebar.radio(
     "Navigasi Dashboard:",
@@ -97,48 +392,69 @@ menu = st.sidebar.radio(
         "5. Neural Network (MLP)",
         "6. Fuzzy Inference System",
         "7. Prediction & Simulation",
-        "8. Model Comparison (A-E)"
-    ]
+        "8. Model Comparison (A-E)",
+    ],
 )
+st.sidebar.divider()
+st.sidebar.caption("Model Aktif: Hybrid GA–PSO–MLP–Mamdani FIS (Model E)")
 
+# ===========================================================================
 # 1. PROJECT OVERVIEW
+# ===========================================================================
 if menu == "1. Project Overview":
-    st.title("⚡ Smart Grid Stability Assessment (Hybrid GA-PSO-MLP-Fuzzy)")
+    st.title("⚡ Smart Grid Stability Assessment (Hybrid GA–PSO–MLP–Fuzzy)")
     st.markdown("**Mata Kuliah:** Kecerdasan Buatan (TE2514031) — Institut Teknologi Kalimantan")
+
+    m_d = model_D["metrics"]
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Dataset Simulasi", "10.000 Sampel", "UCI ID 471")
+    k2.metric("Fitur Terpilih GA", f"{len(model_D['selected_features'])} / 12", "Model D")
+    k3.metric("Accuracy Model D", f"{m_d['accuracy']*100:.2f}%", f"F1-Unstable {m_d['f1_score']*100:.2f}%")
+    k4.metric("FNR (Unstable Lolos)", f"{m_d['fnr']*100:.2f}%", "Risiko Terlewat")
 
     col1, col2 = st.columns([1.15, 1])
     with col1:
         st.subheader("👥 Anggota Kelompok 2")
-        st.table(pd.DataFrame({
-            "NIM": ["04231076", "04231074", "04231031", "04231041"],
-            "Nama Mahasiswa": ["Rehan Gathfan", "Rafi Muhammad Akbar", "Fariz Ridhwan", "Irvan Saputra"]
-        }))
+        st.table(
+            pd.DataFrame(
+                {
+                    "NIM": ["04231076", "04231074", "04231031", "04231041"],
+                    "Nama Mahasiswa": ["Rehan Gathfan", "Rafi Muhammad Akbar", "Fariz Ridhwan", "Irvan Saputra"],
+                }
+            )
+        )
         st.subheader("🎯 Latar Belakang Masalah & Dataset")
         st.write(
             "Kestabilan jaringan listrik pintar (Smart Grid) 4-node star (1 pembangkit, 3 konsumen) dipengaruhi oleh "
             "waktu reaksi node (`tau1`–`tau4`), keseimbangan daya aktif (`p1`–`p4` dengan hukum kekekalan daya p1+p2+p3+p4=0), "
             "dan elastisitas harga/damping (`g1`–`g4`). Dataset UCI ID 471 memiliki 10.000 simulasi dengan ketidakseimbangan "
-            "kelas (63.8% Unstable vs 36.2% Stable), sehingga evaluasi mengutamakan Precision, Recall, dan F1-Score selain Accuracy."
+            "kelas (63.8% Unstable vs 36.2% Stable), sehingga evaluasi mengutamakan Precision, Recall, F1-Score kelas Unstable, dan FNR selain Accuracy."
         )
 
     with col2:
         st.subheader("🏗️ Diagram Arsitektur Hybrid System (Model E)")
-        st.graphviz_chart("""
+        st.graphviz_chart(
+            """
         digraph G {
+            bgcolor="transparent";
             rankdir=TB;
             node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10];
-            D [label="1. Dataset UCI ID 471\n(10.000 sampel, 12 fitur fisik)", fillcolor="#ebf5fb", color="#2980b9"];
-            P [label="2. Preprocessing & Splitting\n(Drop 'stab', Stratified 85:15, StandardScaler)", fillcolor="#eafaf1", color="#27ae60"];
-            GA [label="3. Genetic Algorithm (GA)\n(Seleksi Parameter Grid Paling Informatif)", fillcolor="#fef9e7", color="#f39c12"];
-            PSO [label="4. Particle Swarm Optimization (PSO)\n(Optimasi Hidden Units, LR & Alpha MLP)", fillcolor="#f5eef8", color="#8e44ad"];
-            NN [label="5. Multi-Layer Perceptron (MLP)\n(Prediksi Probabilitas Stable vs Unstable)", fillcolor="#fdedec", color="#c0392b"];
-            FZ [label="6. Mamdani Fuzzy Inference System\n(Output: Secure | Alert | Unstable | Critical)", fillcolor="#e8f8f5", color="#16a085"];
-            UI [label="7. Streamlit Decision Dashboard\n(Simulasi Real-Time & Analisis Eksperimen)", fillcolor="#f4f6f7", color="#2c3e50"];
+            edge [color="#94A3B8"];
+            D [label="1. Dataset UCI ID 471\\n(10.000 sampel, 12 fitur fisik)", fillcolor="#1E3A5F", color="#38BDF8", fontcolor="white"];
+            P [label="2. Preprocessing & Splitting\\n(Drop 'stab', Stratified 85:15, StandardScaler)", fillcolor="#14532D", color="#4ADE80", fontcolor="white"];
+            GA [label="3. Genetic Algorithm (GA)\\n(Seleksi Parameter Grid Paling Informatif)", fillcolor="#713F12", color="#FACC15", fontcolor="white"];
+            PSO [label="4. Particle Swarm Optimization (PSO)\\n(Optimasi Hidden Units, LR & Alpha MLP)", fillcolor="#4C1D95", color="#C084FC", fontcolor="white"];
+            NN [label="5. Multi-Layer Perceptron (MLP)\\n(Prediksi Probabilitas Stable vs Unstable)", fillcolor="#7F1D1D", color="#F87171", fontcolor="white"];
+            FZ [label="6. Mamdani Fuzzy Inference System\\n(Output: Secure | Alert | Unstable | Critical)", fillcolor="#134E4A", color="#2DD4BF", fontcolor="white"];
+            UI [label="7. SCADA Decision Dashboard\\n(Topologi, 3D Surface, Auto-Stabilizer & Simulasi)", fillcolor="#1E293B", color="#94A3B8", fontcolor="white"];
             D -> P -> GA -> PSO -> NN -> FZ -> UI;
         }
-        """)
+        """
+        )
 
+# ===========================================================================
 # 2. DATASET EXPLORER
+# ===========================================================================
 elif menu == "2. Dataset Explorer":
     st.title("📊 Dataset Explorer — Electrical Grid Stability (UCI ID 471)")
     if df_raw is not None:
@@ -146,7 +462,10 @@ elif menu == "2. Dataset Explorer":
         c1.metric("Total Sampel", f"{df_raw.shape[0]:,}")
         c2.metric("Fitur Input", "12 Variabel")
         c3.metric("Missing Values", int(df_raw.isnull().sum().sum()))
-        c4.metric("Rasio Stable / Unstable", f"{(df_raw['stabf']=='stable').mean()*100:.1f}% / {(df_raw['stabf']=='unstable').mean()*100:.1f}%")
+        c4.metric(
+            "Rasio Stable / Unstable",
+            f"{(df_raw['stabf']=='stable').mean()*100:.1f}% / {(df_raw['stabf']=='unstable').mean()*100:.1f}%",
+        )
 
         st.subheader("Statistik Deskriptif 12 Fitur Fisika")
         st.dataframe(df_raw.drop(columns=["stab", "stabf"]).describe().T, use_container_width=True)
@@ -154,30 +473,53 @@ elif menu == "2. Dataset Explorer":
         col_a, col_b = st.columns(2)
         with col_a:
             st.subheader("Distribusi Target (`stabf`)")
-            fig, ax = plt.subplots(figsize=(5, 4))
-            sns.countplot(data=df_raw, x="stabf", palette=["#e74c3c", "#2ecc71"], ax=ax)
-            for p in ax.patches:
-                ax.annotate(f"{int(p.get_height()):,}", (p.get_x() + p.get_width()/2., p.get_height()),
-                            ha="center", va="bottom", fontweight="bold")
-            st.pyplot(fig)
+            counts = df_raw["stabf"].value_counts().reset_index()
+            counts.columns = ["Status", "Jumlah"]
+            fig_cnt = px.bar(
+                counts,
+                x="Status",
+                y="Jumlah",
+                color="Status",
+                text="Jumlah",
+                color_discrete_map={"unstable": "#e74c3c", "stable": "#2ecc71"},
+                template="plotly_dark",
+            )
+            fig_cnt.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#151E32", showlegend=False)
+            st.plotly_chart(fig_cnt, use_container_width=True)
+
         with col_b:
             st.subheader("Korelasi Antar Fitur")
-            fig, ax = plt.subplots(figsize=(6, 5))
-            sns.heatmap(df_raw.drop(columns=["stab", "stabf"]).corr(), cmap="coolwarm", center=0, ax=ax)
-            st.pyplot(fig)
+            corr = df_raw.drop(columns=["stab", "stabf"]).corr()
+            fig_corr = px.imshow(
+                corr,
+                color_continuous_scale="RdBu_r",
+                zmin=-1,
+                zmax=1,
+                aspect="auto",
+                template="plotly_dark",
+            )
+            fig_corr.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#151E32")
+            st.plotly_chart(fig_corr, use_container_width=True)
 
-        st.subheader("Distribusi Waktu Reaksi (`tau1`) & Elastisitas (`g1`) Berdasarkan Status Stabilitas")
-        fig2, axes = plt.subplots(1, 2, figsize=(11, 3.8))
-        sns.boxplot(data=df_raw, x="stabf", y="tau1", palette=["#e74c3c", "#2ecc71"], ax=axes[0])
-        axes[0].set_title("Distribusi tau1 vs Stabilitas")
-        sns.boxplot(data=df_raw, x="stabf", y="g1", palette=["#e74c3c", "#2ecc71"], ax=axes[1])
-        axes[1].set_title("Distribusi g1 vs Stabilitas")
-        plt.tight_layout()
-        st.pyplot(fig2)
+        st.subheader("Distribusi Interaktif Fitur Berdasarkan Status Stabilitas")
+        feat_pick = st.selectbox("Pilih fitur untuk dibandingkan:", [c for c in df_raw.columns if c not in ("stab", "stabf")])
+        fig_box = px.box(
+            df_raw,
+            x="stabf",
+            y=feat_pick,
+            color="stabf",
+            color_discrete_map={"unstable": "#e74c3c", "stable": "#2ecc71"},
+            template="plotly_dark",
+            title=f"Distribusi {feat_pick} vs Status Stabilitas",
+        )
+        fig_box.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#151E32", showlegend=False)
+        st.plotly_chart(fig_box, use_container_width=True)
     else:
         st.warning("File Data_for_UCI_named.csv tidak ditemukan di direktori aplikasi.")
 
+# ===========================================================================
 # 3. GA OPTIMIZATION
+# ===========================================================================
 elif menu == "3. GA Optimization":
     st.title("🧬 Genetic Algorithm (GA) — Feature Selection")
     c1, c2, c3 = st.columns(3)
@@ -190,31 +532,69 @@ elif menu == "3. GA Optimization":
         st.subheader("Parameter Genetic Algorithm (GA)")
         st.json(ga_stats.get("ga_parameters", {}))
         st.success(f"**Fitur Terpilih ({len(ga_stats['selected_features'])}):** {', '.join(ga_stats['selected_features'])}")
-        st.error(f"**Fitur Dieliminasi ({len(ga_stats['eliminated_features'])}):** {', '.join(ga_stats['eliminated_features']) if ga_stats['eliminated_features'] else 'Tidak ada'}")
+        st.error(
+            f"**Fitur Dieliminasi ({len(ga_stats['eliminated_features'])}):** "
+            f"{', '.join(ga_stats['eliminated_features']) if ga_stats['eliminated_features'] else 'Tidak ada'}"
+        )
 
     with col_c:
         st.subheader("Representasi Kromosom Biner Terbaik")
         all_feats = model_A["selected_features"]
-        chrom_df = pd.DataFrame({
-            "Fitur": all_feats,
-            "Gen (Chromosome)": ga_stats["best_chromosome"],
-            "Status": ["Terpilih (1)" if g == 1 else "Dieliminasi (0)" for g in ga_stats["best_chromosome"]]
-        })
+        chrom_df = pd.DataFrame(
+            {
+                "Fitur": all_feats,
+                "Gen (Chromosome)": ga_stats["best_chromosome"],
+                "Status": ["Terpilih (1)" if g == 1 else "Dieliminasi (0)" for g in ga_stats["best_chromosome"]],
+            }
+        )
         st.dataframe(chrom_df, use_container_width=True)
 
-    st.subheader("Kurva Konvergensi Multi-Run GA")
-    st.image("artifacts/figures/ga_convergence.png", use_container_width=True)
+    st.subheader("Kurva Konvergensi Multi-Run GA (Interaktif)")
+    if ga_stats.get("runs"):
+        st.plotly_chart(
+            plot_convergence_plotly(
+                ga_stats["runs"],
+                "best_fitness",
+                f"Kurva Konvergensi GA Multi-Run (n={len(ga_stats['runs'])})",
+                "Generasi",
+                "Fitness Score",
+            ),
+            use_container_width=True,
+        )
+    else:
+        st.image("artifacts/figures/ga_convergence.png", use_container_width=True)
 
     if ga_stats.get("feature_selection_frequency"):
         st.subheader("Frekuensi Fitur Terpilih Antar Run GA")
-        if os.path.exists("artifacts/figures/ga_feature_frequency.png"):
-            st.image("artifacts/figures/ga_feature_frequency.png", use_container_width=True)
-        else:
-            st.bar_chart(pd.Series(ga_stats["feature_selection_frequency"], name="Proporsi run yang memilih fitur"))
-        st.caption("Fitur yang dipilih di hampir semua run adalah fitur paling informatif; fitur yang sering "
-                   "berganti antar run (mis. p1..p4) menandakan kontribusi marginal. Standar deviasi memakai ddof=1.")
+        freq_items = sorted(ga_stats["feature_selection_frequency"].items(), key=lambda kv: (-kv[1], kv[0]))
+        df_freq = pd.DataFrame(
+            {
+                "Fitur": [k for k, _ in freq_items],
+                "Proporsi Terpilih": [v for _, v in freq_items],
+                "Status Run Terbaik": [
+                    "Terpilih (Run Terbaik)" if k in ga_stats["selected_features"] else "Tidak Terpilih"
+                    for k, _ in freq_items
+                ],
+            }
+        )
+        fig_fr = px.bar(
+            df_freq,
+            x="Fitur",
+            y="Proporsi Terpilih",
+            color="Status Run Terbaik",
+            color_discrete_map={"Terpilih (Run Terbaik)": "#00D4FF", "Tidak Terpilih": "#475569"},
+            template="plotly_dark",
+        )
+        fig_fr.update_layout(yaxis_range=[0, 1.12], paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#151E32")
+        st.plotly_chart(fig_fr, use_container_width=True)
+        st.caption(
+            "Fitur yang dipilih di hampir semua run adalah fitur paling informatif; fitur yang sering "
+            "berganti antar run (mis. p1..p4) menandakan kontribusi marginal. Standar deviasi memakai ddof=1."
+        )
 
+# ===========================================================================
 # 4. PSO OPTIMIZATION
+# ===========================================================================
 elif menu == "4. PSO Optimization":
     st.title("🐝 Particle Swarm Optimization (PSO) — Hyperparameter Tuning")
     c1, c2, c3 = st.columns(3)
@@ -230,18 +610,36 @@ elif menu == "4. PSO Optimization":
         st.subheader("Ruang Pencarian (Search Space)")
         if pso_stats.get("search_scale"):
             st.caption("Skala sampling: " + ", ".join(f"{k}={v}" for k, v in pso_stats["search_scale"].items()))
-        st.json(pso_stats.get("search_space", {
-            "hidden_layer_1": [16, 128],
-            "hidden_layer_2": [8, 64],
-            "learning_rate_init": [0.0005, 0.02],
-            "alpha": [0.00001, 0.01]
-        }))
+        st.json(
+            pso_stats.get(
+                "search_space",
+                {
+                    "hidden_layer_1": [16, 128],
+                    "hidden_layer_2": [8, 64],
+                    "learning_rate_init": [0.0002, 0.03],
+                    "alpha": [0.00001, 0.1],
+                },
+            )
+        )
     with col3:
         st.subheader("Hyperparameter Terbaik (Model D)")
         st.json(pso_stats["best_hyperparameters"])
 
-    st.subheader("Kurva Konvergensi Swarm Multi-Run PSO (Model D)")
-    st.image("artifacts/figures/pso_convergence.png", use_container_width=True)
+    st.subheader("Kurva Konvergensi Swarm Multi-Run PSO — Model D (Interaktif)")
+    if pso_stats.get("runs"):
+        st.plotly_chart(
+            plot_convergence_plotly(
+                pso_stats["runs"],
+                "global_best_fitness",
+                f"Kurva Konvergensi PSO Multi-Run (Model D, n={len(pso_stats['runs'])})",
+                "Iterasi Swarm",
+                "CV Accuracy (gBest)",
+            ),
+            use_container_width=True,
+        )
+    else:
+        st.image("artifacts/figures/pso_convergence.png", use_container_width=True)
+
     if extra["pso_C"]:
         with st.expander("PSO untuk Model C (12 fitur penuh) — multi-run"):
             pc = extra["pso_C"]
@@ -250,10 +648,21 @@ elif menu == "4. PSO Optimization":
             k2.metric("Mean CV Accuracy", f"{pc['mean_fitness']*100:.2f}%")
             k3.metric("Std Deviation", f"{pc['std_fitness']*100:.3f}%")
             st.json(pc["best_hyperparameters"])
-            if os.path.exists("artifacts/figures/pso_C_convergence.png"):
-                st.image("artifacts/figures/pso_C_convergence.png", use_container_width=True)
+            if pc.get("runs"):
+                st.plotly_chart(
+                    plot_convergence_plotly(
+                        pc["runs"],
+                        "global_best_fitness",
+                        f"Kurva Konvergensi PSO Multi-Run (Model C, n={len(pc['runs'])})",
+                        "Iterasi Swarm",
+                        "CV Accuracy (gBest)",
+                    ),
+                    use_container_width=True,
+                )
 
+# ===========================================================================
 # 5. NEURAL NETWORK (MLP)
+# ===========================================================================
 elif menu == "5. Neural Network (MLP)":
     st.title("🧠 Neural Network Architecture & Evaluation (Model D)")
     hp = model_D["best_hyperparameters"]
@@ -278,26 +687,49 @@ elif menu == "5. Neural Network (MLP)":
     col1, col2 = st.columns(2)
     with col1:
         st.subheader("Training Loss & Validation Curve (Model D)")
-        fig, ax1 = plt.subplots(figsize=(6, 4))
-        ax1.plot(m_d["loss_curve"], color="#e67e22", lw=2, label="Training Loss")
-        ax1.set_xlabel("Epoch")
-        ax1.set_ylabel("Training Loss", color="#e67e22")
+        fig = go.Figure()
+        epochs = list(range(1, len(m_d["loss_curve"]) + 1))
+        fig.add_trace(go.Scatter(x=epochs, y=m_d["loss_curve"], name="Training Loss", line=dict(color="#f59e0b", width=2.5)))
         if m_d.get("val_scores"):
-            ax2 = ax1.twinx()
-            ax2.plot(m_d["val_scores"], color="#27ae60", lw=2, linestyle="--", label="Validation Score")
-            ax2.set_ylabel("Validation Accuracy", color="#27ae60")
-        ax1.set_title("Kurva Pelatihan & Validasi MLP Optimal")
-        st.pyplot(fig)
+            fig.add_trace(
+                go.Scatter(
+                    x=list(range(1, len(m_d["val_scores"]) + 1)),
+                    y=m_d["val_scores"],
+                    name="Validation Accuracy",
+                    yaxis="y2",
+                    line=dict(color="#2ecc71", width=2.5, dash="dash"),
+                )
+            )
+        fig.update_layout(
+            template="plotly_dark",
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="#151E32",
+            xaxis_title="Epoch",
+            yaxis=dict(title="Training Loss"),
+            yaxis2=dict(title="Validation Accuracy", overlaying="y", side="right"),
+            legend=dict(orientation="h", y=1.12),
+            height=380,
+        )
+        st.plotly_chart(fig, use_container_width=True)
+
     with col2:
         st.subheader("Confusion Matrix (Model D)")
-        fig, ax = plt.subplots(figsize=(5, 4))
-        sns.heatmap(np.array(m_d["confusion_matrix"]), annot=True, fmt="d", cmap="Blues",
-                    xticklabels=["Unstable", "Stable"], yticklabels=["Unstable", "Stable"], ax=ax)
-        ax.set_xlabel("Prediksi")
-        ax.set_ylabel("Aktual")
-        st.pyplot(fig)
+        cm = np.array(m_d["confusion_matrix"])
+        fig_cm = px.imshow(
+            cm,
+            text_auto=True,
+            x=["Unstable", "Stable"],
+            y=["Unstable", "Stable"],
+            color_continuous_scale="Blues",
+            labels=dict(x="Prediksi", y="Aktual", color="Jumlah"),
+            template="plotly_dark",
+        )
+        fig_cm.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#151E32", height=380)
+        st.plotly_chart(fig_cm, use_container_width=True)
 
+# ===========================================================================
 # 6. FUZZY INFERENCE SYSTEM
+# ===========================================================================
 elif menu == "6. Fuzzy Inference System":
     st.title("🎛️ Fuzzy Inference System — Grid Risk Decision Support (Model E)")
     st.markdown(
@@ -308,12 +740,21 @@ elif menu == "6. Fuzzy Inference System":
         - **Metode Inferensi & Defuzzifikasi:** Mamdani Min-Max Implication dengan defuzzifikasi **Centroid (Center of Gravity)**.
         """
     )
-    st.image("artifacts/figures/fuzzy_membership_functions.png", use_container_width=True)
+
+    st.subheader("🌐 3D Fuzzy Control Surface (Pemetaan Risiko Menyeluruh)")
+    st.plotly_chart(build_fuzzy_surface(), use_container_width=True)
+    st.caption(
+        "Permukaan 3D membuktikan transisi keputusan Mamdani dari zona Secure (hijau) hingga Critical (merah) "
+        "berjalan mulus di seluruh kombinasi Probabilitas NN dan Indeks Stres Fisik."
+    )
+
+    with st.expander("Lihat Grafik Fungsi Keanggotaan 2D (Membership Functions)", expanded=True):
+        st.image("artifacts/figures/fuzzy_membership_functions.png", use_container_width=True)
 
     st.subheader("Fuzzy Rule Base (9 Aturan Mamdani)")
     rules_df = pd.DataFrame(
         [(r[0], r[1], r[2]) for r in fuzzy_engine.rules],
-        columns=["IF Prob_Unstable", "AND Grid_Stress (tau & g)", "THEN Grid_Risk"]
+        columns=["IF Prob_Unstable", "AND Grid_Stress (tau & g)", "THEN Grid_Risk"],
     )
     st.table(rules_df)
 
@@ -321,39 +762,68 @@ elif menu == "6. Fuzzy Inference System":
     if fe:
         st.subheader("Evaluasi Kuantitatif Fuzzy (Model E) pada Seluruh Data Uji")
         st.caption(fe["mapping_rule"])
-        ct = pd.DataFrame(fe["decision_vs_true_label"]).T.rename(columns={"unstable": "Label asli: unstable", "stable": "Label asli: stable"})
+        ct = pd.DataFrame(fe["decision_vs_true_label"]).T.rename(
+            columns={"unstable": "Label asli: unstable", "stable": "Label asli: stable"}
+        )
         ca, cb = st.columns([1, 1.2])
         with ca:
             st.dataframe(ct, use_container_width=True)
             md, me = fe["model_D_deployed_metrics"], fe["model_E_deployed_metrics"]
-            st.table(pd.DataFrame({
-                "Model D (MLP)": [f"{md['accuracy']*100:.2f}%", f"{md['recall']*100:.2f}%", f"{md['fnr']*100:.2f}%"],
-                "Model E (D + Fuzzy)": [f"{me['accuracy']*100:.2f}%", f"{me['recall']*100:.2f}%", f"{me['fnr']*100:.2f}%"],
-            }, index=["Accuracy", "Recall (Unstable)", "FNR (Unstable lolos)"]))
+            st.table(
+                pd.DataFrame(
+                    {
+                        "Model D (MLP)": [f"{md['accuracy']*100:.2f}%", f"{md['recall']*100:.2f}%", f"{md['fnr']*100:.2f}%"],
+                        "Model E (D + Fuzzy)": [f"{me['accuracy']*100:.2f}%", f"{me['recall']*100:.2f}%", f"{me['fnr']*100:.2f}%"],
+                    },
+                    index=["Accuracy", "Recall (Unstable)", "FNR (Unstable lolos)"],
+                )
+            )
         with cb:
             st.image("artifacts/figures/fuzzy_decision_distribution.png", use_container_width=True)
+
         pv = fe.get("post_prediction_validation_stab")
         if pv:
             st.markdown("**Validasi pasca-prediksi terhadap nilai kontinu `stab` (tidak dipakai untuk pelatihan/seleksi apa pun)**")
-            names = {"risk_score_vs_stab": "Risk score fuzzy vs stab (seluruh uji)", "p_unstable_D_vs_stab": "P(Unstable) Model D vs stab",
-                     "risk_score_vs_stab_within_unstable": "Risk score vs stab, hanya kelas unstable",
-                     "risk_score_vs_stab_within_stable": "Risk score vs stab, hanya kelas stable"}
-            st.dataframe(pd.DataFrame([{"Pasangan": names[k], "Pearson": round(v["pearson"], 3), "Spearman": round(v["spearman"], 3)}
-                                       for k, v in pv["mean_over_runs"].items()]), use_container_width=True)
-            st.caption("Rata-rata semua run. Korelasi keseluruhan tinggi karena fuzzy memisahkan dua kelas; di dalam satu kelas korelasinya lemah "
-                       "karena risk score cepat jenuh (sebagian besar sampel unstable bernilai ≈ 90).")
+            names = {
+                "risk_score_vs_stab": "Risk score fuzzy vs stab (seluruh uji)",
+                "p_unstable_D_vs_stab": "P(Unstable) Model D vs stab",
+                "risk_score_vs_stab_within_unstable": "Risk score vs stab, hanya kelas unstable",
+                "risk_score_vs_stab_within_stable": "Risk score vs stab, hanya kelas stable",
+            }
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {"Pasangan": names[k], "Pearson": round(v["pearson"], 3), "Spearman": round(v["spearman"], 3)}
+                        for k, v in pv["mean_over_runs"].items()
+                    ]
+                ),
+                use_container_width=True,
+            )
+            st.caption(
+                "Rata-rata semua run. Korelasi keseluruhan tinggi karena fuzzy memisahkan dua kelas; di dalam satu kelas korelasinya lemah "
+                "karena risk score cepat jenuh (sebagian besar sampel unstable bernilai ≈ 90)."
+            )
 
-# 7. PREDICTION & SIMULATION
+# ===========================================================================
+# 7. PREDICTION & SIMULATION (CONTROL ROOM)
+# ===========================================================================
 elif menu == "7. Prediction & Simulation":
-    st.title("🔮 Simulasi Prediksi Stabilitas & Keputusan Fuzzy (Model E)")
-    tab1, tab2 = st.tabs(["🎚️ Simulasi Input Manual", "📂 Upload Batch CSV"])
+    st.title("🔮 SCADA Smart Grid Simulation & Decision Support (Model E)")
+    tab1, tab2, tab3 = st.tabs(
+        ["🎚️ Simulasi Real-Time & Prescriptive AI", "📂 Upload Batch CSV", "⏱️ Simulasi Gangguan Berbasis Waktu"]
+    )
 
     all_feats = model_A["selected_features"]
     sel_feats = model_D["selected_features"]
 
+    # --- TAB 1: MANUAL + TOPOLOGY + AUTO-STABILIZER + WHAT-IF ---
     with tab1:
-        st.subheader("Atur Parameter Fisik Smart Grid")
-        PRESETS = {"Manual": None, "Aman (tau & g rendah)": (1.5, 0.15), "Nominal": (5.0, 0.5), "Stres tinggi (tau & g tinggi)": (9.0, 0.95)}
+        PRESETS = {
+            "Manual": None,
+            "Aman (tau & g rendah)": (1.5, 0.15),
+            "Nominal": (5.0, 0.5),
+            "Stres tinggi (tau & g tinggi)": (9.0, 0.95),
+        }
 
         def apply_preset():
             p = PRESETS[st.session_state["preset"]]
@@ -365,96 +835,233 @@ elif menu == "7. Prediction & Simulation":
         for i in range(1, 5):
             st.session_state.setdefault(f"tau{i}", 5.0)
             st.session_state.setdefault(f"g{i}", 0.5)
-        st.selectbox("Preset skenario (mengisi slider tau dan g)", list(PRESETS), key="preset", on_change=apply_preset)
+        for i in range(2, 5):
+            st.session_state.setdefault(f"p{i}", -1.25)
+
+        st.subheader("Atur Parameter Fisik Smart Grid")
+        top_a, top_b = st.columns([1.2, 1.8])
+        with top_a:
+            st.selectbox("Preset Skenario Cepat", list(PRESETS), key="preset", on_change=apply_preset)
+        with top_b:
+            st.markdown("<div style='height: 27px;'></div>", unsafe_allow_html=True)
+            b1, b2, b3 = st.columns(3)
+            if df_raw is not None:
+                b1.button("🟢 Sampel Stable Nyata", on_click=load_real_sample, args=("stable",), use_container_width=True)
+                b2.button("🟡 Sampel Borderline", on_click=load_real_sample, args=("borderline",), use_container_width=True)
+                b3.button("🔴 Sampel Unstable Nyata", on_click=load_real_sample, args=("unstable",), use_container_width=True)
+
         auto_balance = st.checkbox("Terapkan Hukum Kekekalan Daya Fisik Dataset UCI 471 (p1 = -(p2 + p3 + p4))", value=True)
         c1, c2, c3 = st.columns(3)
         raw_vals = {}
         with c1:
-            st.markdown("**Waktu Reaksi Node (`tau1` - `tau4`)**")
+            st.markdown("**Waktu Reaksi Node (`tau1` – `tau4`)**")
             for i in range(1, 5):
                 raw_vals[f"tau{i}"] = st.slider(f"tau{i} (detik)", 0.5, 10.0, step=0.1, key=f"tau{i}")
         with c2:
-            st.markdown("**Daya Aktif (`p1` - `p4`)**")
+            st.markdown("**Daya Aktif (`p1` – `p4`)**")
             for i in range(2, 5):
-                raw_vals[f"p{i}"] = st.slider(f"p{i} (Consumer)", -2.0, -0.5, -1.25, 0.05)
+                raw_vals[f"p{i}"] = st.slider(f"p{i} (Consumer)", -2.0, -0.5, step=0.05, key=f"p{i}")
             if auto_balance:
                 raw_vals["p1"] = round(-(raw_vals["p2"] + raw_vals["p3"] + raw_vals["p4"]), 4)
                 st.metric("p1 (Supplier Auto-Balanced)", f"{raw_vals['p1']:.2f} MW")
             else:
                 raw_vals["p1"] = st.slider("p1 (Supplier)", 1.5, 6.0, 3.75, 0.1)
         with c3:
-            st.markdown("**Elastisitas / Damping (`g1` - `g4`)**")
+            st.markdown("**Elastisitas / Damping (`g1` – `g4`)**")
             for i in range(1, 5):
                 raw_vals[f"g{i}"] = st.slider(f"g{i} (1/detik)", 0.05, 1.0, step=0.02, key=f"g{i}")
 
         input_df = pd.DataFrame([raw_vals])[all_feats]
         scaled_df = pd.DataFrame(scaler.transform(input_df), columns=all_feats)
-        prob_unstable = float(model_D["model"].predict_proba(scaled_df[sel_feats])[0][0])
+        prob_unstable = predict_prob_unstable(model_D, scaled_df)
         fuzzy_out = fuzzy_engine.evaluate(prob_unstable, raw_vals)
+        decision = fuzzy_out["decision"]
+        col_hex = STATUS_COLORS[decision]
 
         st.divider()
         r1, r2, r3, r4 = st.columns(4)
         r1.metric("Prediksi NN (Model D)", "UNSTABLE" if prob_unstable >= 0.5 else "STABLE")
         r2.metric("Probabilitas Unstable", f"{prob_unstable*100:.2f}%")
         r3.metric("Fuzzy Risk Score", f"{fuzzy_out['risk_score']} / 100")
-        r4.metric("Keputusan Grid Risk", fuzzy_out["decision"].upper())
+        r4.metric("Indeks Stres Fisik", f"{fuzzy_out['stress_index']*100:.1f}%")
 
-        if fuzzy_out["decision"] == "Secure":
-            st.success(f"**STATUS SECURE:** {fuzzy_out['action']}")
-        elif fuzzy_out["decision"] == "Alert":
-            st.warning(f"**STATUS ALERT:** {fuzzy_out['action']}")
-        else:
-            st.error(f"**STATUS {fuzzy_out['decision'].upper()}:** {fuzzy_out['action']}")
+        st.markdown(
+            f"<div class='status-banner' style='background-color: {col_hex}22; border-color: {col_hex}; color: #F8FAFC;'>"
+            f"STATUS {decision.upper()}: {fuzzy_out['action']}</div>",
+            unsafe_allow_html=True,
+        )
 
-        g1c, g2c = st.columns(2)
-        with g1c:
-            st.subheader("Gauge Grid Risk Score")
-            st.pyplot(draw_gauge(fuzzy_out["risk_score"]))
-        with g2c:
-            st.subheader("Firing Strength Aturan Aktif")
+        # --- AUTO-STABILIZER (PRESCRIPTIVE AI) ---
+        if decision != "Secure":
+            with st.expander("🛠️ Auto-Stabilizer (Prescriptive AI) — Cari Solusi Penstabilan Grid", expanded=True):
+                st.write(
+                    "Sistem akan menyimulasikan pengurangan bertahap waktu reaksi (`tau`) dan elastisitas (`g`) "
+                    "untuk menemukan intervensi minimal agar jaringan kembali ke zona **SECURE**."
+                )
+                if st.button("⚡ Hitung Rekomendasi Stabilisasi Minimal", type="primary"):
+                    reached, pct, cand, p_new, fz_new = find_stabilization_plan(raw_vals, all_feats, sel_feats)
+                    if reached:
+                        st.success(
+                            f"**Solusi Ditemukan:** Turunkan `tau1–tau4` dan `g1–g4` minimal **{pct}%** "
+                            f"untuk membawa status dari **{decision.upper()} ({fuzzy_out['risk_score']})** "
+                            f"menjadi **SECURE ({fz_new['risk_score']})**."
+                        )
+                    else:
+                        st.warning(
+                            f"Status terbaik yang tercapai dengan penyesuaian hingga -{pct}% adalah "
+                            f"**{fz_new['decision'].upper()} ({fz_new['risk_score']})**."
+                        )
+                    sc1, sc2, sc3 = st.columns(3)
+                    sc1.metric("P(Unstable) Baru", f"{p_new*100:.2f}%", f"{(p_new - prob_unstable)*100:+.2f} pp", delta_color="inverse")
+                    sc2.metric("Risk Score Baru", f"{fz_new['risk_score']} / 100", f"{fz_new['risk_score'] - fuzzy_out['risk_score']:+.1f}", delta_color="inverse")
+                    sc3.metric("Target Rata-rata tau / g", f"{np.mean([cand[f'tau{i}'] for i in range(1,5)]):.2f}s / {np.mean([cand[f'g{i}'] for i in range(1,5)]):.2f}")
+
+        # --- GAUGE & TOPOLOGY ---
+        v1, v2 = st.columns(2)
+        with v1:
+            st.plotly_chart(draw_plotly_gauge(fuzzy_out["risk_score"], decision), use_container_width=True)
+        with v2:
+            st.plotly_chart(draw_star_topology(raw_vals, decision), use_container_width=True)
+
+        # --- WHAT-IF SENSITIVITY & LOCAL EXPLANATION ---
+        st.subheader("🔍 Analisis Sensitivitas (What-If) & Kontribusi Fitur Lokal")
+        w1, w2 = st.columns(2)
+        with w1:
+            sweep_param = st.selectbox("Uji margin stabilitas jika 1 parameter berubah:", [f"tau{i}" for i in range(1, 5)] + [f"g{i}" for i in range(1, 5)])
+            grid_x, sweep_p, sweep_r = build_sensitivity_sweep(raw_vals, sweep_param, all_feats)
+            fig_sw = go.Figure()
+            fig_sw.add_hrect(y0=55, y1=100, fillcolor="rgba(231, 76, 60, 0.14)", line_width=0, annotation_text="Zona Unstable/Critical")
+            fig_sw.add_trace(go.Scatter(x=grid_x, y=sweep_r, name="Fuzzy Risk Score", line=dict(color="#00D4FF", width=3)))
+            fig_sw.add_trace(go.Scatter(x=grid_x, y=sweep_p, name="P(Unstable) %", line=dict(color="#f59e0b", width=2, dash="dot")))
+            fig_sw.add_vline(x=raw_vals[sweep_param], line_dash="dash", line_color="#FFFFFF", annotation_text="Posisi Saat Ini")
+            fig_sw.update_layout(
+                title=f"Sensitivitas Risiko terhadap {sweep_param}",
+                xaxis_title=sweep_param,
+                yaxis_title="Skor / Probabilitas (0–100)",
+                yaxis_range=[0, 105],
+                height=340,
+                template="plotly_dark",
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="#151E32",
+                legend=dict(orientation="h", y=1.12),
+            )
+            st.plotly_chart(fig_sw, use_container_width=True)
+
+        with w2:
+            st.markdown("<div style='height: 36px;'></div>", unsafe_allow_html=True)
+            imp_df = compute_local_sensitivity(scaled_df, sel_feats, prob_unstable)
+            bar_colors = ["#e74c3c" if v > 0 else "#2ecc71" for v in imp_df["Dampak ke P(Unstable) (pp)"]]
+            fig_imp = go.Figure(
+                go.Bar(
+                    x=imp_df["Dampak ke P(Unstable) (pp)"],
+                    y=imp_df["Fitur"],
+                    orientation="h",
+                    marker_color=bar_colors,
+                    text=[f"{v:+.1f} pp" for v in imp_df["Dampak ke P(Unstable) (pp)"]],
+                    textposition="outside",
+                )
+            )
+            fig_imp.add_vline(x=0, line_color="#94A3B8")
+            fig_imp.update_layout(
+                title="Kontribusi Fitur Terpilih GA pada Input Ini",
+                xaxis_title="Pergeseran P(Unstable) vs Rata-rata Latih (pp)",
+                height=340,
+                template="plotly_dark",
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="#151E32",
+            )
+            st.plotly_chart(fig_imp, use_container_width=True)
+
+        # --- FIRING STRENGTH & CENTROID ---
+        col_r1, col_r2 = st.columns(2)
+        with col_r1:
+            st.subheader("Firing Strength Aturan Fuzzy Aktif")
             if fuzzy_out["active_rules"]:
                 fs = pd.DataFrame(fuzzy_out["active_rules"])
-                fig_fs, ax_fs = plt.subplots(figsize=(5.2, 2.9))
-                ax_fs.barh([short_rule(r) for r in fs["Rule"]], fs["Firing Strength"], color="#2a78d6")
-                ax_fs.set_xlim(0, 1.05)
-                ax_fs.set_xlabel("Firing strength (min dari derajat keanggotaan)")
-                ax_fs.tick_params(axis="y", labelsize=7)
-                ax_fs.invert_yaxis()
-                plt.tight_layout()
-                st.pyplot(fig_fs)
+                fig_fs = go.Figure(
+                    go.Bar(
+                        x=fs["Firing Strength"],
+                        y=[short_rule(r) for r in fs["Rule"]],
+                        orientation="h",
+                        marker_color="#00D4FF",
+                        text=fs["Firing Strength"],
+                        textposition="auto",
+                    )
+                )
+                fig_fs.update_layout(
+                    xaxis=dict(range=[0, 1.08], title="Firing Strength"),
+                    yaxis=dict(autorange="reversed"),
+                    height=300,
+                    template="plotly_dark",
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    plot_bgcolor="#151E32",
+                )
+                st.plotly_chart(fig_fs, use_container_width=True)
             else:
                 st.info("Tidak ada aturan aktif.")
 
+        with col_r2:
+            st.subheader("Area Agregasi & Defuzzifikasi Centroid")
+            fig_c = go.Figure()
+            fig_c.add_trace(
+                go.Scatter(
+                    x=fuzzy_engine.risk_universe,
+                    y=fuzzy_out["aggregated_mf"],
+                    fill="tozeroy",
+                    fillcolor="rgba(0, 212, 255, 0.35)",
+                    line=dict(color="#00D4FF", width=2),
+                    name="Aggregated MF",
+                )
+            )
+            fig_c.add_vline(
+                x=fuzzy_out["risk_score"],
+                line_color="#e74c3c",
+                line_width=3,
+                line_dash="dash",
+                annotation_text=f"Centroid = {fuzzy_out['risk_score']}",
+            )
+            fig_c.update_layout(
+                xaxis=dict(range=[0, 100], title="Grid Risk Score [0 - 100]"),
+                yaxis=dict(range=[0, 1.12], title="μ (Keanggotaan)"),
+                height=300,
+                template="plotly_dark",
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="#151E32",
+                showlegend=False,
+            )
+            st.plotly_chart(fig_c, use_container_width=True)
+
+        # --- PERBANDINGAN LANGSUNG MODEL A-E ---
         st.subheader("Perbandingan Langsung Output Model A–E untuk Input Ini")
         cmp_rows = []
         for nm, mdl in (("A Baseline", model_A), ("B GA+NN", model_B), ("C PSO+NN", model_C), ("D GA+PSO+NN", model_D)):
-            feats_m = mdl["selected_features"]
-            p_m = float(mdl["model"].predict_proba(scaled_df[feats_m])[0][0])
-            cmp_rows.append({"Model": nm, "Jumlah fitur": len(feats_m), "P(Unstable)": f"{p_m*100:.2f}%",
-                             "Prediksi": "UNSTABLE" if p_m >= 0.5 else "STABLE", "Keputusan Grid Risk": "—"})
-        cmp_rows.append({"Model": "E D+Fuzzy", "Jumlah fitur": len(sel_feats), "P(Unstable)": f"{prob_unstable*100:.2f}%",
-                         "Prediksi": "UNSTABLE" if fuzzy_out["decision"] in ("Unstable", "Critical") else "STABLE",
-                         "Keputusan Grid Risk": fuzzy_out["decision"].upper()})
+            p_m = predict_prob_unstable(mdl, scaled_df)
+            cmp_rows.append(
+                {
+                    "Model": nm,
+                    "Jumlah fitur": len(mdl["selected_features"]),
+                    "P(Unstable)": f"{p_m*100:.2f}%",
+                    "Prediksi": "UNSTABLE" if p_m >= 0.5 else "STABLE",
+                    "Keputusan Grid Risk": "—",
+                }
+            )
+        cmp_rows.append(
+            {
+                "Model": "E D+Fuzzy",
+                "Jumlah fitur": len(sel_feats),
+                "P(Unstable)": f"{prob_unstable*100:.2f}%",
+                "Prediksi": "UNSTABLE" if decision in ("Unstable", "Critical") else "STABLE",
+                "Keputusan Grid Risk": decision.upper(),
+            }
+        )
         st.dataframe(pd.DataFrame(cmp_rows), use_container_width=True)
-        st.caption("Model E memakai probabilitas Model D ditambah indeks stres fisik; Unstable/Critical dipetakan ke prediksi UNSTABLE.")
 
-        col_r1, col_r2 = st.columns([1.2, 1])
-        with col_r1:
-            st.subheader("Aturan Fuzzy yang Aktif")
+        with st.expander("Detail Teks Aturan Fuzzy yang Aktif"):
             st.table(pd.DataFrame(fuzzy_out["active_rules"]))
-        with col_r2:
-            st.subheader("Area Agregasi & Defuzzifikasi Centroid")
-            fig_f, ax_f = plt.subplots(figsize=(5.5, 3.2))
-            ax_f.fill_between(fuzzy_engine.risk_universe, fuzzy_out["aggregated_mf"], color="#3498db", alpha=0.45, label="Aggregated MF")
-            ax_f.axvline(fuzzy_out["risk_score"], color="#e74c3c", lw=2.5, linestyle="--", label=f"Centroid = {fuzzy_out['risk_score']}")
-            ax_f.set_xlim(0, 100)
-            ax_f.set_ylim(0, 1.1)
-            ax_f.set_xlabel("Grid Risk Score [0 - 100]")
-            ax_f.legend()
-            st.pyplot(fig_f)
 
+    # --- TAB 2: BATCH CSV + ANALYTICS ---
     with tab2:
-        st.subheader("Prediksi Batch dari File CSV")
+        st.subheader("Prediksi Batch & Audit Risiko dari File CSV")
         uploaded = st.file_uploader("Upload file CSV dengan kolom tau1..tau4, p1..p4, g1..g4", type=["csv"])
         if uploaded is not None:
             batch_df = pd.read_csv(uploaded)
@@ -465,7 +1072,9 @@ elif menu == "7. Prediction & Simulation":
             batch_df = batch_df.reset_index(drop=True)
             X_b = batch_df[all_feats]
             X_b_scaled = pd.DataFrame(scaler.transform(X_b), columns=all_feats)
-            probs = model_D["model"].predict_proba(X_b_scaled[sel_feats])[:, 0]
+            classes_d = list(model_D["model"].classes_)
+            idx_u = classes_d.index(0) if 0 in classes_d else 0
+            probs = model_D["model"].predict_proba(X_b_scaled[sel_feats])[:, idx_u]
 
             decisions, scores = [], []
             for idx, row in X_b.iterrows():
@@ -478,15 +1087,118 @@ elif menu == "7. Prediction & Simulation":
             out_df["Prob_Unstable (%)"] = np.round(probs * 100, 2)
             out_df["Fuzzy_Risk_Score"] = scores
             out_df["Fuzzy_Grid_Risk"] = decisions
-            st.dataframe(out_df.head(50), use_container_width=True)
+
+            k1, k2, k3, k4, k5 = st.columns(5)
+            k1.metric("Total Baris", f"{len(out_df):,}")
+            k2.metric("Secure", int((out_df["Fuzzy_Grid_Risk"] == "Secure").sum()))
+            k3.metric("Alert", int((out_df["Fuzzy_Grid_Risk"] == "Alert").sum()))
+            k4.metric("Unstable", int((out_df["Fuzzy_Grid_Risk"] == "Unstable").sum()))
+            k5.metric("Critical", int((out_df["Fuzzy_Grid_Risk"] == "Critical").sum()))
+
+            dist_df = out_df["Fuzzy_Grid_Risk"].value_counts().reindex(["Secure", "Alert", "Unstable", "Critical"], fill_value=0).reset_index()
+            dist_df.columns = ["Level Risiko", "Jumlah"]
+            fig_pie = px.pie(
+                dist_df,
+                names="Level Risiko",
+                values="Jumlah",
+                hole=0.52,
+                color="Level Risiko",
+                color_discrete_map=STATUS_COLORS,
+                template="plotly_dark",
+                title="Distribusi Level Risiko Grid (Batch CSV)",
+            )
+            fig_pie.update_layout(height=340, paper_bgcolor="rgba(0,0,0,0)")
+            st.plotly_chart(fig_pie, use_container_width=True)
+
+            only_danger = st.checkbox("Tampilkan hanya kasus Unstable & Critical")
+            view_df = out_df[out_df["Fuzzy_Grid_Risk"].isin(["Unstable", "Critical"])] if only_danger else out_df
+            st.dataframe(view_df.head(100), use_container_width=True)
             st.download_button("Unduh Hasil Prediksi CSV", out_df.to_csv(index=False), "hasil_prediksi_smart_grid.csv", "text/csv")
 
+    # --- TAB 3: LIVE DISTURBANCE TIMELINE ---
+    with tab3:
+        st.subheader("⏱️ Simulasi Dinamika Gangguan Grid (24 Langkah Waktu)")
+        st.write(
+            "Menyimulasikan skenario operasional ruang kontrol: **Operasi Normal (t=1–6)** → "
+            "**Lonjakan Keterlambatan & Stres Beban (t=7–14)** → **Intervensi Pengendalian Droop & Pemulihan (t=15–24)**."
+        )
+        severity = st.slider("Intensitas Gangguan Puncak", 0.5, 1.0, 0.9, 0.05)
+
+        timeline_rows = []
+        for t in range(1, 25):
+            if t <= 6:
+                phase, lvl = "1. Normal", 0.12 + 0.02 * t
+            elif t <= 14:
+                phase, lvl = "2. Gangguan", min(severity, 0.25 + (severity - 0.25) * ((t - 6) / 8.0))
+            else:
+                phase, lvl = "3. Pemulihan", max(0.15, severity - (severity - 0.15) * ((t - 14) / 10.0))
+
+            sim_in = {f"tau{i}": 0.5 + lvl * 9.2 for i in range(1, 5)}
+            sim_in.update({f"g{i}": 0.05 + lvl * 0.90 for i in range(1, 5)})
+            sim_in.update({"p2": -1.25, "p3": -1.25, "p4": -1.25, "p1": 3.75})
+            df_t = pd.DataFrame([sim_in])[all_feats]
+            sc_t = pd.DataFrame(scaler.transform(df_t), columns=all_feats)
+            p_t = predict_prob_unstable(model_D, sc_t)
+            fz_t = fuzzy_engine.evaluate(p_t, sim_in)
+            timeline_rows.append(
+                {
+                    "Waktu (t)": t,
+                    "Fase": phase,
+                    "P(Unstable) %": round(p_t * 100, 2),
+                    "Risk Score": fz_t["risk_score"],
+                    "Status": fz_t["decision"],
+                }
+            )
+        tl_df = pd.DataFrame(timeline_rows)
+
+        fig_tl = go.Figure()
+        fig_tl.add_hrect(y0=0, y1=30, fillcolor="rgba(46,204,113,0.12)", line_width=0)
+        fig_tl.add_hrect(y0=30, y1=55, fillcolor="rgba(241,196,15,0.12)", line_width=0)
+        fig_tl.add_hrect(y0=55, y1=78, fillcolor="rgba(230,126,34,0.12)", line_width=0)
+        fig_tl.add_hrect(y0=78, y1=100, fillcolor="rgba(231,76,60,0.16)", line_width=0)
+        fig_tl.add_trace(
+            go.Scatter(
+                x=tl_df["Waktu (t)"],
+                y=tl_df["Risk Score"],
+                mode="lines+markers",
+                name="Fuzzy Risk Score",
+                line=dict(color="#00D4FF", width=3),
+                marker=dict(size=8, color=[STATUS_COLORS[s] for s in tl_df["Status"]]),
+            )
+        )
+        fig_tl.add_trace(
+            go.Scatter(
+                x=tl_df["Waktu (t)"],
+                y=tl_df["P(Unstable) %"],
+                mode="lines",
+                name="P(Unstable) Model D (%)",
+                line=dict(color="#F8FAFC", width=2, dash="dot"),
+            )
+        )
+        fig_tl.update_layout(
+            title="Monitor Tren Stabilitas Real-Time (Model E)",
+            xaxis_title="Langkah Waktu (t)",
+            yaxis_title="Skor / Probabilitas (0–100)",
+            yaxis_range=[0, 105],
+            height=420,
+            template="plotly_dark",
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="#151E32",
+            hovermode="x unified",
+        )
+        st.plotly_chart(fig_tl, use_container_width=True)
+        st.dataframe(tl_df, use_container_width=True)
+
+# ===========================================================================
 # 8. MODEL COMPARISON (A vs B vs C vs D vs E)
+# ===========================================================================
 elif menu == "8. Model Comparison (A-E)":
     st.title("📈 Perbandingan Eksperimen Wajib (Model A vs B vs C vs D vs E)")
     n_runs = int(extra["runs"]["Run"].max()) if extra["runs"] is not None else 1
-    st.markdown(f"Setiap model dijalankan **{n_runs} kali independen** (seed berbeda); tabel menampilkan **rata-rata ± standar deviasi "
-                f"(ddof=1)**. Kelas positif = Unstable. Model B/C/D dipilih untuk dashboard berdasarkan fitness CV data train, bukan data uji.")
+    st.markdown(
+        f"Setiap model dijalankan **{n_runs} kali independen** (seed berbeda); tabel menampilkan **rata-rata ± standar deviasi "
+        f"(ddof=1)**. Kelas positif = Unstable. Model B/C/D dipilih untuk dashboard berdasarkan fitness CV data train, bukan data uji."
+    )
     st.dataframe(comp_df, use_container_width=True)
     st.image("artifacts/figures/model_pipeline_comparison.png", use_container_width=True)
 
@@ -522,6 +1234,9 @@ elif menu == "8. Model Comparison (A-E)":
     if extra["runs"] is not None:
         with st.expander("Hasil setiap run (data mentah multi-run)"):
             st.dataframe(extra["runs"], use_container_width=True)
-    st.info("Selisih antar model yang lebih kecil dari standar deviasi antar-run tidak dapat dianggap perbedaan nyata. "
-            "Model E menambahkan lapisan keputusan fuzzy (4 level risiko) di atas Model D; metriknya dihitung dengan "
-            "pemetaan {Unstable, Critical} → unstable.")
+
+    st.info(
+        "Selisih antar model yang lebih kecil dari standar deviasi antar-run tidak dapat dianggap perbedaan nyata. "
+        "Model E menambahkan lapisan keputusan fuzzy (4 level risiko) di atas Model D; metriknya dihitung dengan "
+        "pemetaan {Unstable, Critical} → unstable."
+    )
