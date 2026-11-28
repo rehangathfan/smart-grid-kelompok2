@@ -141,7 +141,10 @@ def load_dataset():
 @st.cache_data
 def load_extra():
     def _json(p):
-        return json.load(open(p)) if os.path.exists(p) else None
+        if not os.path.exists(p):
+            return None
+        with open(p) as fh:
+            return json.load(fh)
 
     def _csv(p):
         return pd.read_csv(p) if os.path.exists(p) else None
@@ -199,6 +202,17 @@ def get_model_multirun_stats(runs_df, mid: str, col: str):
     mean_v = float(np.mean(vals))
     std_v = float(np.std(vals, ddof=1)) if len(vals) > 1 else 0.0
     return mean_v, std_v
+
+
+def make_unique_scenario_name(base_name: str, existing_log: list) -> str:
+    clean_name = base_name.strip() or f"Skenario {len(existing_log) + 1}"
+    existing = {row["Skenario"] for row in existing_log}
+    if clean_name not in existing:
+        return clean_name
+    counter = 2
+    while f"{clean_name} ({counter})" in existing:
+        counter += 1
+    return f"{clean_name} ({counter})"
 
 
 def render_key_findings_box():
@@ -697,6 +711,7 @@ def load_real_sample(mode: str):
         st.session_state[f"g{i}"] = float(np.clip(round(row[f"g{i}"], 2), 0.05, 1.0))
     for i in range(2, 5):
         st.session_state[f"p{i}"] = float(np.clip(round(row[f"p{i}"], 2), -2.0, -0.5))
+    st.session_state["p1"] = float(np.clip(round(row["p1"], 2), 1.5, 6.0))
     st.session_state["preset"] = "Manual"
 
 
@@ -749,17 +764,18 @@ if menu == "1. Project Overview":
     mean_fnr_d, std_fnr_d = get_model_multirun_stats(extra["runs"], "D", "fnr")
 
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Dataset Simulasi", "10.000 Sampel", "UCI ID 471 (85:15)")
-    k2.metric("Fitur Terpilih GA", f"{len(model_D['selected_features'])} / 12", "Model D Terdeploy")
+    k1.metric("Dataset Simulasi", "10.000 Sampel", "UCI ID 471 (85:15)", delta_color="off")
+    k2.metric("Fitur Terpilih GA", f"{len(model_D['selected_features'])} / 12", "Model D Terdeploy", delta_color="off")
     k3.metric(
         "Accuracy Model D (Terdeploy)",
         f"{m_d['accuracy']*100:.2f}%",
-        f"Rata-rata 5 run: {mean_acc_d:.2f}±{std_acc_d:.2f}%" if mean_acc_d is not None else f"F1-U {m_d['f1_score']*100:.2f}%",
+        f"5-run: {mean_acc_d:.2f}±{std_acc_d:.2f}%" if mean_acc_d is not None else f"F1-U {m_d['f1_score']*100:.2f}%",
+        delta_color="off",
     )
     k4.metric(
         "FNR Model D (Terdeploy)",
         f"{m_d['fnr']*100:.2f}%",
-        f"Rata-rata 5 run: {mean_fnr_d:.2f}±{std_fnr_d:.2f}%" if mean_fnr_d is not None else "Unstable Lolos",
+        f"5-run: {mean_fnr_d:.2f}±{std_fnr_d:.2f}%" if mean_fnr_d is not None else "Unstable Lolos",
         delta_color="off",
     )
     st.caption(
@@ -840,7 +856,10 @@ elif menu == "2. Dataset Explorer":
                 color_discrete_map={"unstable": "#e74c3c", "stable": "#2ecc71"}, template="plotly_dark",
             )
             fig_cnt.update_traces(textposition="outside", cliponaxis=False)
-            fig_cnt.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#151E32", showlegend=False)
+            fig_cnt.update_layout(
+                yaxis_range=[0, int(counts["Jumlah"].max()) * 1.15],
+                paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#151E32", showlegend=False,
+            )
             st.plotly_chart(fig_cnt, use_container_width=True)
 
         with col_b:
@@ -868,8 +887,9 @@ elif menu == "2. Dataset Explorer":
 # ===========================================================================
 elif menu == "3. GA Optimization":
     st.title("🧬 Genetic Algorithm (GA) — Feature Selection")
+    n_ga_runs = len(ga_stats.get("runs", [])) or 1
     c1, c2, c3 = st.columns(3)
-    c1.metric(f"Best Fitness ({len(ga_stats['runs'])} Runs)", f"{ga_stats['best_fitness']:.4f}")
+    c1.metric(f"Best Fitness ({n_ga_runs} Runs)", f"{ga_stats['best_fitness']:.4f}")
     c2.metric("Mean Fitness", f"{ga_stats['mean_fitness']:.4f}")
     c3.metric("Std Deviation", f"{ga_stats['std_fitness']:.4f}")
 
@@ -899,13 +919,12 @@ elif menu == "3. GA Optimization":
     st.subheader("Kurva Konvergensi Multi-Run GA (Interaktif)")
     if ga_stats.get("runs"):
         st.plotly_chart(
-            plot_convergence_plotly(ga_stats["runs"], "best_fitness", f"Kurva Konvergensi GA Multi-Run (n={len(ga_stats['runs'])})", "Generasi", "Fitness Score"),
+            plot_convergence_plotly(ga_stats["runs"], "best_fitness", f"Kurva Konvergensi GA Multi-Run (n={n_ga_runs})", "Generasi", "Fitness Score"),
             use_container_width=True,
         )
 
     if ga_stats.get("feature_selection_frequency"):
         st.subheader("Frekuensi Fitur Terpilih Antar Run GA")
-        n_ga_runs = len(ga_stats["runs"])
         freq_items = sorted(ga_stats["feature_selection_frequency"].items(), key=lambda kv: (-kv[1], kv[0]))
         df_freq = pd.DataFrame(
             {
@@ -922,7 +941,10 @@ elif menu == "3. GA Optimization":
         fig_fr.update_traces(textposition="outside", cliponaxis=False)
         fig_fr.update_layout(yaxis_range=[0, 1.15], paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#151E32")
         st.plotly_chart(fig_fr, use_container_width=True)
-        st.caption("Cara membaca: Fitur dengan batang 5/5 selalu dibutuhkan di setiap run; fitur dengan proporsi rendah menandakan kontribusi marginal (sering dieliminasi tanpa menurunkan akurasi). Standar deviasi memakai ddof=1.")
+        st.caption(
+            f"Cara membaca: Fitur dengan batang {n_ga_runs}/{n_ga_runs} selalu dibutuhkan di setiap run; fitur dengan proporsi rendah "
+            "menandakan kontribusi marginal (sering dieliminasi tanpa menurunkan akurasi). Standar deviasi memakai ddof=1."
+        )
 
 # ===========================================================================
 # 4. PSO OPTIMIZATION
@@ -1036,7 +1058,7 @@ elif menu == "5. Neural Network (MLP)":
         st.plotly_chart(fig_cm, use_container_width=True)
 
 # ===========================================================================
-# 6. FUZZY INFERENCE SYSTEM (FULL DARK PLOTLY — FIXED RGBA)
+# 6. FUZZY INFERENCE SYSTEM (FULL DARK PLOTLY)
 # ===========================================================================
 elif menu == "6. Fuzzy Inference System":
     st.title("🎛️ Fuzzy Inference System — Grid Risk Decision Support (Model E)")
@@ -1122,7 +1144,7 @@ elif menu == "6. Fuzzy Inference System":
             )
 
 # ===========================================================================
-# 7. PREDICTION & SIMULATION (SCADA CONTROL ROOM v3)
+# 7. PREDICTION & SIMULATION (SCADA CONTROL ROOM FINAL)
 # ===========================================================================
 elif menu == "7. Prediction & Simulation":
     st.title("🔮 SCADA Smart Grid Simulation & Decision Support (Model E)")
@@ -1158,6 +1180,7 @@ elif menu == "7. Prediction & Simulation":
             st.session_state.setdefault(f"g{i}", 0.5)
         for i in range(2, 5):
             st.session_state.setdefault(f"p{i}", -1.25)
+        st.session_state.setdefault("p1", 3.75)
 
         st.subheader("Atur Parameter Fisik Smart Grid")
         top_a, top_b = st.columns([1.2, 1.8])
@@ -1187,7 +1210,7 @@ elif menu == "7. Prediction & Simulation":
                 raw_vals["p1"] = round(-(raw_vals["p2"] + raw_vals["p3"] + raw_vals["p4"]), 4)
                 st.metric("p1 — Pembangkit (Auto-Balanced)", f"{raw_vals['p1']:.2f} MW")
             else:
-                raw_vals["p1"] = st.slider("p1 — Pembangkit (MW)", 1.5, 6.0, 3.75, 0.1)
+                raw_vals["p1"] = st.slider("p1 — Pembangkit (MW)", 1.5, 6.0, step=0.1, key="p1")
         with c3:
             st.markdown("**Elastisitas / Damping (`g1` – `g4`)**")
             for i in range(1, 5):
@@ -1248,7 +1271,6 @@ elif menu == "7. Prediction & Simulation":
         with v2:
             st.plotly_chart(draw_star_topology(raw_vals, decision), use_container_width=True)
 
-        # Hitung perbandingan A-E terlebih dahulu agar tersedia untuk sub-tab 2 & laporan HTML sub-tab 3
         cmp_rows = []
         for nm, mdl in (("A Baseline", model_A), ("B GA+NN", model_B), ("C PSO+NN", model_C), ("D GA+PSO+NN", model_D)):
             p_m = predict_prob_unstable(mdl, scaled_df)
@@ -1374,9 +1396,10 @@ elif menu == "7. Prediction & Simulation":
             lg1, lg2, lg3, lg4 = st.columns([2, 1, 1, 1.3])
             scen_name = lg1.text_input("Nama Skenario", value=f"Skenario {len(st.session_state['scenario_log']) + 1} ({decision})", label_visibility="collapsed")
             if lg2.button("💾 Simpan Skenario", use_container_width=True):
+                unique_name = make_unique_scenario_name(scen_name, st.session_state["scenario_log"])
                 st.session_state["scenario_log"].append(
                     {
-                        "Skenario": scen_name,
+                        "Skenario": unique_name,
                         "Avg tau (s)": round(float(np.mean([raw_vals[f"tau{i}"] for i in range(1, 5)])), 2),
                         "Avg g": round(float(np.mean([raw_vals[f"g{i}"] for i in range(1, 5)])), 2),
                         "p1 (MW)": round(raw_vals["p1"], 2),
@@ -1404,14 +1427,14 @@ elif menu == "7. Prediction & Simulation":
                     fig_lg.add_trace(go.Bar(name="Risk Score", x=log_df["Skenario"], y=log_df["Risk Score"], marker_color="#00D4FF", text=log_df["Risk Score"], textposition="outside", cliponaxis=False))
                     fig_lg.add_trace(go.Bar(name="P(Unstable) %", x=log_df["Skenario"], y=log_df["P(Unstable) %"], marker_color="#f59e0b", text=log_df["P(Unstable) %"], textposition="outside", cliponaxis=False))
                     fig_lg.update_layout(
-                        barmode="group", title="Perbandingan Skenario Tersimpan", yaxis_range=[0, 112], height=320,
+                        barmode="group", title="Perbandingan Skenario Tersimpan", yaxis_range=[0, 114], height=320,
                         template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#151E32",
                     )
                     st.plotly_chart(fig_lg, use_container_width=True)
             else:
                 st.info("Klik **Simpan Skenario** untuk mencatat kondisi awal, lalu ubah slider atau jalankan Auto-Stabilizer dan simpan lagi untuk membandingkannya secara berdampingan.")
 
-    # --- TAB 2: BATCH CSV + CONTOH CSV ---
+    # --- TAB 2: BATCH CSV + CONTOH CSV + SPINNER ---
     with tab2:
         st.subheader("Prediksi Batch & Audit Risiko dari File CSV")
         if df_raw is not None:
@@ -1425,27 +1448,28 @@ elif menu == "7. Prediction & Simulation":
 
         uploaded = st.file_uploader("Upload file CSV dengan kolom tau1..tau4, p1..p4, g1..g4", type=["csv"])
         if uploaded is not None:
-            batch_df = pd.read_csv(uploaded)
-            missing_cols = [c for c in all_feats if c not in batch_df.columns]
-            if missing_cols:
-                st.error(f"Kolom wajib tidak ditemukan di CSV: {', '.join(missing_cols)}")
-                st.stop()
-            batch_df = batch_df.reset_index(drop=True)
-            X_b = batch_df[all_feats]
-            X_b_scaled = pd.DataFrame(scaler.transform(X_b), columns=all_feats)
-            probs = predict_prob_unstable_batch(model_D, X_b_scaled)
+            with st.spinner("Memproses prediksi Model D & evaluasi Mamdani Fuzzy..."):
+                batch_df = pd.read_csv(uploaded)
+                missing_cols = [c for c in all_feats if c not in batch_df.columns]
+                if missing_cols:
+                    st.error(f"Kolom wajib tidak ditemukan di CSV: {', '.join(missing_cols)}")
+                    st.stop()
+                batch_df = batch_df.reset_index(drop=True)
+                X_b = batch_df[all_feats]
+                X_b_scaled = pd.DataFrame(scaler.transform(X_b), columns=all_feats)
+                probs = predict_prob_unstable_batch(model_D, X_b_scaled)
 
-            decisions, scores = [], []
-            for idx, row in X_b.iterrows():
-                res_f = fuzzy_engine.evaluate(float(probs[idx]), row.to_dict())
-                scores.append(res_f["risk_score"])
-                decisions.append(res_f["decision"])
+                decisions, scores = [], []
+                for idx, row in X_b.iterrows():
+                    res_f = fuzzy_engine.evaluate(float(probs[idx]), row.to_dict())
+                    scores.append(res_f["risk_score"])
+                    decisions.append(res_f["decision"])
 
-            out_df = batch_df.copy()
-            out_df["NN_Prediction"] = np.where(probs >= 0.5, "unstable", "stable")
-            out_df["Prob_Unstable (%)"] = np.round(probs * 100, 2)
-            out_df["Fuzzy_Risk_Score"] = scores
-            out_df["Fuzzy_Grid_Risk"] = decisions
+                out_df = batch_df.copy()
+                out_df["NN_Prediction"] = np.where(probs >= 0.5, "unstable", "stable")
+                out_df["Prob_Unstable (%)"] = np.round(probs * 100, 2)
+                out_df["Fuzzy_Risk_Score"] = scores
+                out_df["Fuzzy_Grid_Risk"] = decisions
 
             k1, k2, k3, k4, k5 = st.columns(5)
             k1.metric("Total Baris", f"{len(out_df):,}")
@@ -1520,6 +1544,10 @@ elif menu == "7. Prediction & Simulation":
             hovermode="x unified", legend=dict(orientation="h", y=1.12),
         )
         st.plotly_chart(fig_tl, use_container_width=True)
+        st.caption(
+            "Catatan: Skenario proteksi Auto-Droop adalah simulasi ilustratif di sisi dashboard (meredam lonjakan stres sekitar 52% saat gangguan melewati ambang) "
+            "untuk mendemonstrasikan respons Model E, terpisah dari evaluasi benchmark ilmiah A–E di Halaman 8."
+        )
         st.dataframe(tl_df, use_container_width=True)
 
 # ===========================================================================
@@ -1611,21 +1639,53 @@ elif menu == "8. Model Comparison (A-E)":
                     {
                         "Model": f"Model {mid}",
                         "ID": mid,
-                        "Parameter MLP (rata-rata)": float(sub["Params"].mean()),
-                        "F1-Unstable (%)": float(sub["f1_score"].mean() * 100),
-                        "Jumlah Fitur": float(sub["N_Fitur"].mean()),
+                        "Params": float(sub["Params"].mean()),
+                        "F1": float(sub["f1_score"].mean() * 100),
+                        "Fitur": float(sub["N_Fitur"].mean()),
                     }
                 )
-            eff_df = pd.DataFrame(eff_rows)
-            fig_eff = px.scatter(
-                eff_df, x="Parameter MLP (rata-rata)", y="F1-Unstable (%)", size="Jumlah Fitur",
-                color="ID", text="Model", color_discrete_map=MODEL_COLORS, template="plotly_dark",
+            eff_df = pd.DataFrame(eff_rows).set_index("ID")
+            # Pisahkan posisi label D & E agar tidak saling menumpuk meski jumlah parameternya identik
+            d_higher = eff_df.loc["D", "F1"] >= eff_df.loc["E", "F1"]
+            pos_map = {
+                "A": "top center",
+                "B": "top center",
+                "C": "top center",
+                "D": "top left" if d_higher else "bottom left",
+                "E": "bottom right" if d_higher else "top right",
+            }
+            fig_eff = go.Figure()
+            for mid in "ABCDE":
+                r = eff_df.loc[mid]
+                fig_eff.add_trace(
+                    go.Scatter(
+                        x=[r["Params"]],
+                        y=[r["F1"]],
+                        mode="markers+text",
+                        text=[r["Model"]],
+                        textposition=pos_map[mid],
+                        marker=dict(size=max(16, r["Fitur"] * 2.2), color=MODEL_COLORS[mid], line=dict(color="#F8FAFC", width=1.5)),
+                        hovertemplate=(
+                            f"<b>{MODEL_FULL_NAMES[mid]}</b><br>"
+                            f"Parameter MLP: {r['Params']:,.0f}<br>"
+                            f"F1-Unstable: {r['F1']:.2f}%<br>"
+                            f"Rata-rata Fitur: {r['Fitur']:.1f}<extra></extra>"
+                        ),
+                        showlegend=False,
+                    )
+                )
+            p_min, p_max = float(eff_df["Params"].min()), float(eff_df["Params"].max())
+            p_pad = max(300.0, (p_max - p_min) * 0.18)
+            f_min, f_max = float(eff_df["F1"].min()), float(eff_df["F1"].max())
+            f_pad = max(0.6, (f_max - f_min) * 0.35)
+            fig_eff.update_layout(
                 title="Efisiensi Kompleksitas Parameter vs F1-Unstable",
+                xaxis=dict(title="Parameter MLP (rata-rata)", range=[max(0, p_min - p_pad), p_max + p_pad]),
+                yaxis=dict(title="F1-Unstable (%)", range=[max(0, f_min - f_pad), min(100.5, f_max + f_pad)]),
+                height=390, template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#151E32",
             )
-            fig_eff.update_traces(textposition="top center", cliponaxis=False)
-            fig_eff.update_layout(height=390, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#151E32", showlegend=False)
             st.plotly_chart(fig_eff, use_container_width=True)
-            st.caption("Cara membaca: Posisi makin ke kiri-atas (parameter lebih sedikit, F1 lebih tinggi) menandakan arsitektur paling efisien.")
+            st.caption("Cara membaca: Posisi makin ke kiri-atas (parameter lebih sedikit, F1 lebih tinggi) menandakan arsitektur paling efisien; ukuran titik menunjukkan jumlah fitur.")
 
         st.subheader("💰 Kalkulator Dampak Operasional & Risiko Biaya FNR (Unstable Lolos)")
         st.caption(
@@ -1686,18 +1746,21 @@ elif menu == "8. Model Comparison (A-E)":
         rows=1, cols=len(cm_models),
         subplot_titles=[f"{nm}<br>FNR={fnr*100:.2f}%" for nm, _, fnr in cm_models],
     )
-    for idx_m, (_, cm_val, _) in enumerate(cm_models, start=1):
+    for idx_m, (nm, cm_val, _) in enumerate(cm_models, start=1):
         arr = np.array(cm_val)
         fig_cms.add_trace(
             go.Heatmap(
                 z=arr, x=["Unstable", "Stable"], y=["Unstable", "Stable"],
                 colorscale="Blues", showscale=False,
                 text=arr.astype(str), texttemplate="%{text}", textfont={"size": 12},
+                hovertemplate=f"<b>{nm}</b><br>Aktual: %{{y}}<br>Prediksi: %{{x}}<br>Jumlah: %{{z}}<extra></extra>",
             ),
             row=1, col=idx_m,
         )
         fig_cms.update_yaxes(autorange="reversed", row=1, col=idx_m)
-    fig_cms.update_layout(height=300, template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#151E32", margin=dict(l=20, r=20, t=55, b=20))
+        fig_cms.update_xaxes(title_text="Prediksi", row=1, col=idx_m)
+    fig_cms.update_yaxes(title_text="Aktual", row=1, col=1)
+    fig_cms.update_layout(height=325, template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#151E32", margin=dict(l=20, r=20, t=55, b=35))
     st.plotly_chart(fig_cms, use_container_width=True)
 
     with st.expander("Lihat Kurva ROC / Precision-Recall & Confusion Matrix Agregat Seluruh Run (Gambar Laporan)"):
