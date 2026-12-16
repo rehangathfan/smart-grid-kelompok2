@@ -27,6 +27,54 @@ st.markdown(
         border: 1px solid #26344F;
         padding: 12px 14px;
         border-radius: 10px;
+        overflow: visible;
+    }
+    /* Metrik: ukuran fleksibel + boleh turun baris agar angka/label tidak terpotong (elipsis) */
+    [data-testid="stMetricLabel"], [data-testid="stMetricLabel"] p, [data-testid="stMetricLabel"] div {
+        font-size: clamp(0.72rem, 0.9vw, 0.85rem) !important;
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        overflow-wrap: anywhere;
+    }
+    [data-testid="stMetricValue"], [data-testid="stMetricValue"] div {
+        font-size: clamp(1.05rem, 1.5vw, 1.45rem) !important;
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        overflow-wrap: anywhere;
+        line-height: 1.25;
+    }
+    [data-testid="stMetricDelta"] {
+        width: auto !important;
+        max-width: 100% !important;
+        height: auto !important;
+        overflow: visible !important;
+        align-items: flex-start !important;
+        flex-wrap: nowrap !important;
+        border-radius: 10px !important;
+        padding-right: 8px;
+    }
+    [data-testid="stMetricDelta"] p, [data-testid="stMetricDelta"] [data-testid="stMarkdownContainer"] {
+        white-space: normal !important;
+        overflow: visible !important;
+        width: auto !important;
+        overflow-wrap: anywhere;
+    }
+    [data-testid="stMetricDelta"], [data-testid="stMetricDelta"] div {
+        font-size: clamp(0.66rem, 0.78vw, 0.76rem) !important;
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        overflow-wrap: anywhere;
+        line-height: 1.3;
+    }
+    h1 { font-size: clamp(1.5rem, 2.2vw, 2.1rem) !important; overflow-wrap: anywhere; }
+    h2, h3 { overflow-wrap: anywhere; }
+    [data-testid="stTable"] td, [data-testid="stTable"] th {
+        white-space: normal !important;
+        word-break: break-word;
+        font-size: 0.88rem;
     }
     .status-banner {
         padding: 14px 18px;
